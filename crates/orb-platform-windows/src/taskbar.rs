@@ -1,9 +1,7 @@
 //! Hides the Windows taskbar on every monitor without patching or restarting Explorer:
-//! auto-hide gives its space back to other windows, full transparency keeps it out of sight
-//! and lets clicks through. The windows stay shown, because Explorer ignores `Win+number`
-//! while its taskbar is hidden.
+//! auto-hide gives its space back to other windows, hiding the windows keeps it away.
 
-use windows::Win32::Foundation::{COLORREF, CloseHandle, HWND, LPARAM};
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
 use windows::Win32::System::Threading::{
     INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
 };
@@ -11,10 +9,7 @@ use windows::Win32::UI::Shell::{
     ABM_GETSTATE, ABM_SETSTATE, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, FindWindowW, GWL_EXSTYLE, GetLayeredWindowAttributes, GetWindowLongPtrW,
-    IsHungAppWindow, IsWindowVisible, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, SW_SHOWNA,
-    SetLayeredWindowAttributes, SetWindowLongPtrW, ShowWindowAsync, WS_EX_LAYERED,
-    WS_EX_TRANSPARENT,
+    FindWindowExW, FindWindowW, IsWindowVisible, SW_HIDE, SW_SHOWNA, ShowWindowAsync,
 };
 use windows_core::w;
 
@@ -67,64 +62,31 @@ fn set_autohide(on: bool) {
     }
 }
 
-fn is_transparent(bar: HWND) -> bool {
-    let mut alpha = 0u8;
-    let mut flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS(0);
-    // SAFETY: fails for windows that are not layered; the outputs are live locals.
-    let read = unsafe { GetLayeredWindowAttributes(bar, None, Some(&mut alpha), Some(&mut flags)) };
-    read.is_ok() && flags.0 & LWA_ALPHA.0 != 0 && alpha == 0
-}
-
-/// Changing another process's window style waits for it, so a hung Explorer is skipped.
-fn set_transparent(bar: HWND, on: bool) {
-    // SAFETY: the calls tolerate stale handles.
-    unsafe {
-        if IsHungAppWindow(bar).as_bool() || is_transparent(bar) == on {
-            return;
-        }
-        let ours = (WS_EX_LAYERED.0 | WS_EX_TRANSPARENT.0) as isize;
-        let style = GetWindowLongPtrW(bar, GWL_EXSTYLE);
-        if on {
-            SetWindowLongPtrW(bar, GWL_EXSTYLE, style | ours);
-            let _ = SetLayeredWindowAttributes(bar, COLORREF(0), 0, LWA_ALPHA);
-        } else {
-            let _ = SetLayeredWindowAttributes(bar, COLORREF(0), 255, LWA_ALPHA);
-            SetWindowLongPtrW(bar, GWL_EXSTYLE, style & !ours);
-        }
-    }
-}
-
-fn show(bar: HWND) {
-    // SAFETY: asynchronous, so a hung Explorer cannot block us.
-    unsafe {
-        if !IsWindowVisible(bar).as_bool() {
-            let _ = ShowWindowAsync(bar, SW_SHOWNA);
-        }
-    }
-}
-
-/// Whether the user can see a taskbar.
 pub fn taskbar_visible() -> bool {
     // SAFETY: queries tolerate stale handles.
     bars()
         .into_iter()
-        .any(|bar| unsafe { IsWindowVisible(bar).as_bool() } && !is_transparent(bar))
+        .any(|bar| unsafe { IsWindowVisible(bar).as_bool() })
 }
 
 /// Safe to call again whenever Explorer brings a taskbar back.
 pub fn hide_taskbar() {
-    for bar in bars() {
-        set_transparent(bar, true);
-        show(bar);
-    }
     set_autohide(true);
+    for bar in bars() {
+        // SAFETY: asynchronous, so a hung Explorer cannot block us.
+        unsafe {
+            let _ = ShowWindowAsync(bar, SW_HIDE);
+        }
+    }
 }
 
 /// `autohide` is what the user had before the taskbar was hidden.
 pub fn restore_taskbar(autohide: bool) {
     for bar in bars() {
-        set_transparent(bar, false);
-        show(bar);
+        // SAFETY: as above.
+        unsafe {
+            let _ = ShowWindowAsync(bar, SW_SHOWNA);
+        }
     }
     set_autohide(autohide);
 }

@@ -67,13 +67,13 @@ Hovering does nothing. A hidden orb leaves an icon in the notification area: cli
 
 **Settings.** Open *Orb settings* from the rail. Numbers have − and + buttons, on/off options a switch, and `←` `→` change the selected one. Colours, game process lists and custom commands are edited in `settings.json`, which is re-read the next time the panel opens.
 
-**Hiding the taskbar.** Off by default. *Hide Windows taskbar* in Orb settings puts the taskbar of every monitor out of sight and gives its space to other windows: it is set to auto-hide, made fully transparent and lets clicks through. It is not removed, so `Win+number` and the other taskbar shortcuts keep working. While it is on, the orb cannot be hidden. Your previous auto-hide setting is restored when Orb Taskbar exits, when you turn the option off, and, through a small helper process, when the app is killed. If both were killed together, start the app again, or use `--restore-defaults`. While the taskbar is hidden, the tray view is the way to reach other programs' tray icons.
+**Hiding the taskbar.** Off by default. *Hide Windows taskbar* in Orb settings hides the taskbar of every monitor completely and gives its space to other windows. Windows ignores `Win+number` while its taskbar is hidden; `Ctrl+Alt+number` opens the apps numbered in the panel instead. While it is on, the orb cannot be hidden. Your previous auto-hide setting is restored when Orb Taskbar exits, when you turn the option off, and, through a small helper process, when the app is killed. If both were killed together, start the app again, or use `--restore-defaults`. While the taskbar is hidden, the tray view is the way to reach other programs' tray icons.
 
 **Recovery.** Settings are written atomically and repaired if out of range. After three unclean exits in a row the next start runs in safe mode. Apart from the optional taskbar hiding, the app changes nothing in Windows.
 
 ## Windows shortcuts
 
-Only `RegisterHotKey` is used: no keyboard hook and no DLL injection. The shortcut parser cannot express the Windows key and rejects `Alt+Tab`, `Alt+F4` and `Ctrl+Esc`, so `Win+1…0`, `Win+T`, `Win+D`, `Win+E`, `Win+Tab` and `Alt+Tab` stay with Windows.
+Only `RegisterHotKey` is used: no keyboard hook and no DLL injection. The shortcut parser cannot express the Windows key and rejects `Alt+Tab`, `Alt+F4` and `Ctrl+Esc`, so `Win+1…0`, `Win+T`, `Win+D`, `Win+E`, `Win+Tab` and `Alt+Tab` stay with Windows. The exception is the optional taskbar hiding: `Win+1…0` and `Win+T` act on the taskbar, so they do nothing while it is hidden.
 
 **App numbers.** The panel numbers its apps: pinned ones first, then running ones in the order they appeared, so a number stays with its app until an earlier one is closed. `Ctrl+Alt+number` opens them from anywhere. If your keyboard layout types characters with `AltGr+number`, turn *App number shortcuts* off or change `app_modifiers` in `settings.json`.
 
@@ -131,7 +131,7 @@ Measured with `pwsh scripts/benchmark.ps1`, three runs each, on a Windows 11 dev
 | Working set | 34 MB | 52–53 MB |
 | Private memory | 10 MB | 18–19 MB |
 
-The executable of 0.2.0 is 1.2 MB, with the C runtime linked in. Searching 500 applications takes about 0.31 ms (`cargo bench -p orb-core`). These are figures from one machine, not a comparison with other tools.
+The executable of 0.2.1 is 1.2 MB, with the C runtime linked in. Searching 500 applications takes about 0.31 ms (`cargo bench -p orb-core`). These are figures from one machine, not a comparison with other tools.
 
 ## License
 
