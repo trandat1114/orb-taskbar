@@ -1,20 +1,25 @@
 # Orb Taskbar
 
-A minimal, keyboard-first floating control for Windows. It stays a small round orb until you click it or press the search shortcut. Built with .NET 10 and WPF, with no third-party runtime packages.
+A lightweight, keyboard-first floating control for Windows 11. It stays a small round orb until you click it or press the search shortcut. Written in Rust on the Win32 API, Direct2D, DirectWrite and DirectComposition, with no web view or UI framework.
 
-## Requirements
-
-- Windows 10 or 11
-- [.NET 10 SDK](https://dotnet.microsoft.com/download) to build
+An earlier .NET/WPF version is kept under the tag [`dotnet-v1`](https://github.com/trandat1114/orb-taskbar/tree/dotnet-v1).
 
 ## Build and run
 
+Requirements: Windows 11, Rust stable (MSVC toolchain), Visual Studio Build Tools with the C++ workload and a Windows SDK.
+
 ```powershell
-dotnet build OrbTaskbar.sln -c Release
-.\src\OrbTaskbar\bin\Release\net10.0-windows\OrbTaskbar.exe
+cargo build --release
+.\target\release\orb-taskbar.exe
 ```
 
-Settings, positions, the app cache and the log are stored in `%APPDATA%\OrbTaskbar`. Use `--data-dir <path>` to choose another folder. Orb Taskbar does not add itself to Windows startup.
+Settings, positions, the app cache and logs are stored in `%APPDATA%\OrbTaskbar`. Orb Taskbar does not add itself to Windows startup.
+
+| Option | Effect |
+| --- | --- |
+| `--data-dir <path>` | Store data somewhere else |
+| `--safe-mode` | Use default settings without animation for this run |
+| `--restore-defaults` | Move settings and positions to `.bak` files first |
 
 ## Using it
 
@@ -28,80 +33,89 @@ Settings, positions, the app cache and the log are stored in `%APPDATA%\OrbTaskb
 | `Enter` | Run the selected item |
 | `→` / `←` | Show the windows of an app / go back |
 | Menu key, `Shift+F10`, right click | Item options: new instance, minimize, pin, reorder |
-| `Esc` or click outside | Close |
+| `Esc` or click outside | Back, then close |
 
 Hovering does nothing. If you hide the orb, start the program again to bring it back.
 
 ## Features
 
-**Orb.** 48 px by default (32–80 px), 80% background opacity, dark glass, never takes focus. Sizes are logical pixels, so the orb scales with each monitor's DPI. A movement threshold separates a click from a drag.
+**Status header.** Time and date, network name, speaker level, battery percentage and the Windows keyboard language. Click the speaker to mute or unmute; the others open the matching Settings page. It updates from Windows notifications while the panel is open. The language shown is the Windows input language of the app you were using, so the internal V/E switch of an input method such as Unikey is not reflected.
 
-**Position.** Free dragging across all monitors, including negative coordinates. The orb stays inside a monitor's work area. One position is saved per monitor and restored after a restart or a display change. Snapping to edges or corners is optional and off by default.
+**Orb.** 48 px by default (32–80 px), 80% background opacity, never takes focus. Sizes scale with each monitor's DPI. A movement threshold separates a click from a drag.
 
-**Panel.** Pinned and running apps, window switching, Quick Settings links, recent apps, custom commands and system controls. Restart, shut down and sign out need a second `Enter`. The panel opens on whichever side of the orb has room.
+**Position.** Free dragging across monitors, including negative coordinates. One position is saved per monitor and restored after a restart or display change. Snapping to edges or corners is optional.
 
-**Search.** Fuzzy, diacritic-insensitive (`cai dat` finds `Cài đặt`). Covers installed, running and pinned apps, window titles, Windows Settings pages, system and custom commands, and optionally files. The app list is cached. File search is off by default and limited to Desktop, Documents and Downloads (4 levels, 20,000 files).
+**Launcher.** Pinned and running apps, window switching, recent apps, custom commands, Windows Settings pages and system controls. Restart, shut down and sign out need a second `Enter`. Search is fuzzy and ignores diacritics (`cai dat` finds `Cài đặt`). File search is off by default and limited to Desktop, Documents and Downloads.
 
-**Window management.** Clicking a minimized app restores it and clicking an inactive app activates it. For the already active app you choose: minimize (default), do nothing, or cycle its windows. Nothing is ever closed or terminated.
+**Window management.** Clicking a minimized app restores it and clicking an inactive app activates it. For the already active app: minimize (default), do nothing, or cycle its windows. Nothing is ever closed or terminated.
 
-**Animation.** Short one-shot transitions drawn by WPF's render thread and composed by Windows. *Reduced motion* keeps only a fade, *Completely static* removes all of it. The Windows "Animation effects" setting is respected.
+**Animation.** One-shot DirectComposition transitions run by the Windows compositor. *Reduced motion* keeps only a fade, *Completely static* removes all of it, and the Windows "Animation effects" setting is respected.
 
-**Gaming protection.** While a fullscreen application is in front, the orb and panel are hidden, the global shortcuts are released, and nothing is drawn over the game. Everything returns when it leaves fullscreen. By default any fullscreen application counts. You can limit it to exclusive-fullscreen and listed games, list processes to always or never treat as games, or keep the orb visible.
+**Gaming protection.** While a fullscreen application is in front, the orb and panel are hidden and the global shortcuts are released. Everything returns when it leaves fullscreen. By default any fullscreen application counts.
+
+**Settings.** Choose *Orb settings* in the panel and use `←` `→`. Colours, game process lists and custom commands are edited in `settings.json`, which is re-read the next time the panel opens.
+
+**Recovery.** Settings are written atomically and repaired if out of range. After three unclean exits in a row the next start runs in safe mode. The app changes nothing in Windows itself, so a crash leaves the desktop as it was.
 
 ## Windows shortcuts
 
-Orb Taskbar uses `RegisterHotKey` only, with no keyboard hook. Its shortcut parser cannot express the Windows key and rejects `Alt+Tab`, `Alt+F4` and `Ctrl+Esc`, so `Win+1…0`, `Win+T`, `Win+D`, `Win+E`, `Win+Tab` and `Alt+Tab` stay with Windows.
+Only `RegisterHotKey` is used: no keyboard hook and no DLL injection. The shortcut parser cannot express the Windows key and rejects `Alt+Tab`, `Alt+F4` and `Ctrl+Esc`, so `Win+1…0`, `Win+T`, `Win+D`, `Win+E`, `Win+Tab` and `Alt+Tab` stay with Windows.
 
-**Limitation:** Windows has no supported API to read or change the order of native taskbar pins, so Orb pins are not synchronized with them. Pin and order apps inside the orb instead. You can enable separate shortcuts for the first nine Orb pins (`Ctrl+Alt+1…9` by default).
-
-If another program already owns `Ctrl+Alt+Space`, the panel shows a warning. Change the shortcut in Settings.
+Windows has no supported API to read or change the order of native taskbar pins, so Orb keeps its own pin list. Optional shortcuts `Ctrl+Alt+1…9` open the first nine.
 
 ## Other limitations
 
-- Windows of programs running as administrator may not be activated or minimized (Windows integrity rules).
+- Windows of programs running as administrator may not be activated or minimized.
 - Only windows on the current virtual desktop are listed.
-- Fullscreen detection is heuristic. A borderless video player also counts unless you add it to the ignore list.
-- "Quick Settings" items open the matching Windows Settings page rather than toggling in place.
+- Fullscreen detection is heuristic. A borderless video player counts unless added to `ignored_processes`.
+- Search text is drawn by the app: there is no in-place IME composition window.
 
 ## Architecture
 
-```
-src/OrbTaskbar.Core   Platform-independent logic: state machine, click/drag, layout,
-                      settings, search, activation and gaming policies
-src/OrbTaskbar        Windows app: Interop, Services, Ui, OrbController
-tests/                Unit tests for Core
-scripts/              Benchmark
-```
+| Crate | Responsibility |
+| --- | --- |
+| `orb-core` | Geometry, state machine, click/drag, shortcuts, layout, search |
+| `orb-settings` | Settings model, validation, atomic storage |
+| `orb-recovery` | Crash detection, safe mode, restore |
+| `orb-launcher` | Cached search sources and recent apps |
+| `orb-window-manager` | Window grouping and activation decisions |
+| `orb-game-guard` | When to hide for fullscreen applications |
+| `orb-renderer` | Drawing commands and theme, independent of the GPU API |
+| `orb-ui` | Panel model: rows, keyboard, hit testing, scene |
+| `orb-platform-windows` | All Win32, DWM, Direct2D, DirectWrite and DirectComposition code |
+| `orb-app` | The controller that wires them together |
 
-The states are `Collapsed`, `Expanded`, `Searching`, `Dragging` and `GamingHidden`. While collapsed the app holds only event hooks (foreground, minimize, and location changes of the foreground process), with no polling or rendering loop. A 2-second timer runs only while a fullscreen application is being watched for exit.
+Only the last two need Windows APIs. The states are `Collapsed`, `Expanded`, `Searching`, `Dragging` and `GamingHidden`. While collapsed the app waits in `GetMessageW` for foreground and minimize events and the shell's full-screen notification (`ABN_FULLSCREENAPP`); timers run only while the panel is open or a fullscreen application is being watched. One background thread indexes apps and loads icons.
+
+Surfaces are rasterised with WARP (CPU) and composited by DWM. In measurements on the development machine, a hardware Direct3D device added about 0.7 s of startup time and 45 MB of private memory.
 
 ## Testing
 
 ```powershell
-dotnet test OrbTaskbar.sln -c Release
+cargo nextest run          # or: cargo test
+cargo clippy --all-targets
+cargo bench -p orb-core    # criterion: search latency
 
-# Drives the real windows on your desktop for a few seconds; run twice to check persistence.
-$exe = ".\src\OrbTaskbar\bin\Release\net10.0-windows\OrbTaskbar.exe"
-Start-Process $exe -Wait -ArgumentList '--data-dir', "$env:TEMP\orb-test", '--selftest', "$env:TEMP\orb-result"
+# Drives the real windows for a few seconds; run twice to check persistence.
+Start-Process .\target\release\orb-taskbar.exe -Wait -ArgumentList '--data-dir', "$env:TEMP\orb-test", '--selftest', "$env:TEMP\orb-result"
 Get-Content "$env:TEMP\orb-result\results.txt"
 ```
 
-The self-test calls the application's own handlers and does not synthesise mouse or keyboard input. These still need a manual check: a physical shortcut press and mouse drag, detection with a real fullscreen game, launching and minimizing other applications, and the context menus.
+The self-test calls the application's own handlers without synthesising mouse or keyboard input. These still need a manual check: a physical shortcut press and mouse drag, detection with a real fullscreen game, launching and minimizing other applications, context menus, and dragging between monitors with different scaling.
 
-### Benchmark
+## Performance
 
-```powershell
-pwsh scripts/benchmark.ps1
-```
+Measured with `pwsh scripts/benchmark.ps1`, three runs each, on a Windows 11 development machine in normal use:
 
-Two 30-second samples on a Windows 11 development machine with two monitors:
+| | Collapsed | Panel kept open |
+| --- | --- | --- |
+| Startup until ready | 93–125 ms | 223–256 ms |
+| First open of the panel | – | 136–158 ms |
+| CPU time over 30 s | 0–16 ms | 234–484 ms |
+| Working set | 34 MB | 52–53 MB |
+| Private memory | 10 MB | 18–19 MB |
 
-| State | CPU time in 30 s | Working set | Private memory |
-| --- | --- | --- | --- |
-| Collapsed | 0–250 ms | 100–142 MB | 83–85 MB |
-| Expanded, idle | 330–690 ms | 142–203 MB | 84–128 MB |
-
-CPU time depends on what else is happening on the desktop. Startup costs a few CPU seconds while the app list is indexed.
+The executable is 954 KB. Searching 500 applications takes about 0.31 ms (`cargo bench -p orb-core`). These are figures from one machine, not a comparison with other tools.
 
 ## License
 

@@ -1,0 +1,40 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+license = "MIT"
+authors = ["Trần Phú Đạt"]
+repository = "https://github.com/trandat1114/orb-taskbar"
+
+[workspace.dependencies]
+orb-core = { path = "crates/orb-core" }
+orb-settings = { path = "crates/orb-settings" }
+orb-recovery = { path = "crates/orb-recovery" }
+orb-launcher = { path = "crates/orb-launcher" }
+orb-window-manager = { path = "crates/orb-window-manager" }
+orb-game-guard = { path = "crates/orb-game-guard" }
+orb-renderer = { path = "crates/orb-renderer" }
+orb-ui = { path = "crates/orb-ui" }
+orb-platform-windows = { path = "crates/orb-platform-windows" }
+
+anyhow = "1"
+criterion = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tracing = "0.1"
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
+unicode-normalization = "0.1"
+windows = "0.101"
+windows-core = "0.101"
+windows-numerics = "0.101"
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+panic = "abort"
+strip = true
