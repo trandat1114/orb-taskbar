@@ -4,6 +4,12 @@ A lightweight, keyboard-first floating control for Windows 11. It stays a small 
 
 An earlier .NET/WPF version is kept under the tag [`dotnet-v1`](https://github.com/trandat1114/orb-taskbar/tree/dotnet-v1).
 
+| Apps, numbered for `Ctrl+Alt+1…9` | Calendar | Settings |
+| --- | --- | --- |
+| ![Panel with the status header, pinned and running apps carrying their numbers, and the view rail](docs/panel.png) | ![Month calendar opened from the clock](docs/calendar.png) | ![Settings with stepper buttons and switches](docs/settings.png) |
+
+<sub>Drawn by the app itself with sample data.</sub>
+
 ## Download
 
 Get the portable zip from [Releases](https://github.com/trandat1114/orb-taskbar/releases/latest), extract it anywhere you can write to and run `orb-taskbar.exe`. There is nothing to install. Its settings stay in the `data` folder next to the program; to remove it, exit the app and delete the folder. The program is not code-signed, so Windows SmartScreen may ask for confirmation the first time (*More info* → *Run anyway*).
