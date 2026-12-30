@@ -8,7 +8,7 @@ An earlier .NET/WPF version is kept under the tag [`dotnet-v1`](https://github.c
 | --- | --- | --- |
 | ![Panel with the status header, pinned and running apps carrying their numbers, and the view rail](docs/panel.png) | ![Month calendar opened from the clock](docs/calendar.png) | ![Settings with stepper buttons and switches](docs/settings.png) |
 
-<sub>Drawn by the app itself with sample data.</sub>
+*Drawn by the app itself with sample data.*
 
 ## Download
 
