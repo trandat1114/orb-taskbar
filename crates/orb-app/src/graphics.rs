@@ -30,7 +30,9 @@ fn draw(
     if surface.is_none() {
         *surface = Some(compositor.surface(window, size.0, size.1)?);
     }
-    let surface = surface.as_mut().ok_or_else(|| anyhow::anyhow!("no surface"))?;
+    let surface = surface
+        .as_mut()
+        .ok_or_else(|| anyhow::anyhow!("no surface"))?;
     compositor.render(surface, size, scale, scene, icons)
 }
 
@@ -76,10 +78,23 @@ impl Graphics {
     }
 
     /// Returns icon sources the scene needs that have not been requested yet.
-    pub fn draw_panel(&mut self, window: &Window, size: (u32, u32), scale: f32, scene: &Scene) -> Vec<String> {
+    pub fn draw_panel(
+        &mut self,
+        window: &Window,
+        size: (u32, u32),
+        scale: f32,
+        scene: &Scene,
+    ) -> Vec<String> {
         for attempt in 0..2 {
-            let drawn =
-                draw(&mut self.compositor, &mut self.panel, window, size, scale, scene, &self.icons);
+            let drawn = draw(
+                &mut self.compositor,
+                &mut self.panel,
+                window,
+                size,
+                scale,
+                scene,
+                &self.icons,
+            );
             let Err(error) = drawn else { break };
             tracing::warn!(%error, attempt, "panel render failed");
             self.recover();

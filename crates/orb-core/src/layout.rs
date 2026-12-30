@@ -24,7 +24,11 @@ pub fn snap(orb: Rect, area: Rect, edges: bool, corners: bool, distance: i32) ->
         near(orb.bottom(), area.bottom()).then(|| area.bottom() - orb.h)
     };
     match (x, y) {
-        _ if edges => Rect { x: x.unwrap_or(orb.x), y: y.unwrap_or(orb.y), ..orb },
+        _ if edges => Rect {
+            x: x.unwrap_or(orb.x),
+            y: y.unwrap_or(orb.y),
+            ..orb
+        },
         (Some(x), Some(y)) if corners => Rect { x, y, ..orb },
         _ => orb,
     }
@@ -46,8 +50,16 @@ pub fn place_panel(orb: Rect, size: (i32, i32), work: Rect, gap: i32) -> (Rect, 
     let below = work.bottom() - orb.bottom() - gap;
     let above = orb.y - work.y - gap;
 
-    let side_y = if orb.y + h <= work.bottom() { orb.y } else { orb.bottom() - h };
-    let stack_x = if orb.x + w <= work.right() { orb.x } else { orb.right() - w };
+    let side_y = if orb.y + h <= work.bottom() {
+        orb.y
+    } else {
+        orb.bottom() - h
+    };
+    let stack_x = if orb.x + w <= work.right() {
+        orb.x
+    } else {
+        orb.right() - w
+    };
 
     let (x, y, direction) = if right >= w {
         (orb.right() + gap, side_y, Direction::Right)
@@ -76,12 +88,19 @@ pub struct PositionBook {
 impl PositionBook {
     pub fn record(&mut self, monitor: &Monitor, orb: Rect) {
         let ratio = |offset: i32, span: i32| {
-            if span <= 0 { 0.0 } else { (f64::from(offset) / f64::from(span)).clamp(0.0, 1.0) }
+            if span <= 0 {
+                0.0
+            } else {
+                (f64::from(offset) / f64::from(span)).clamp(0.0, 1.0)
+            }
         };
         let w = monitor.work;
         self.monitors.insert(
             monitor.id.clone(),
-            (ratio(orb.x - w.x, w.w - orb.w), ratio(orb.y - w.y, w.h - orb.h)),
+            (
+                ratio(orb.x - w.x, w.w - orb.w),
+                ratio(orb.y - w.y, w.h - orb.h),
+            ),
         );
         self.last_monitor = Some(monitor.id.clone());
     }
@@ -92,7 +111,10 @@ impl PositionBook {
             .iter()
             .find(|m| Some(&m.id) == self.last_monitor.as_ref())
             .or_else(|| {
-                monitors.iter().filter(|m| self.monitors.contains_key(&m.id)).max_by_key(|m| m.primary)
+                monitors
+                    .iter()
+                    .filter(|m| self.monitors.contains_key(&m.id))
+                    .max_by_key(|m| m.primary)
             })
             .or_else(|| monitors.iter().find(|m| m.primary))
             .or_else(|| monitors.first())
@@ -101,10 +123,20 @@ impl PositionBook {
     /// Defaults to the middle of the right edge.
     pub fn resolve(&self, monitor: &Monitor, diameter: i32) -> Rect {
         let size = (diameter as f32 * monitor.scale).round() as i32;
-        let (rx, ry) = self.monitors.get(&monitor.id).copied().unwrap_or((0.99, 0.5));
+        let (rx, ry) = self
+            .monitors
+            .get(&monitor.id)
+            .copied()
+            .unwrap_or((0.99, 0.5));
         let w = monitor.work;
-        let at = |ratio: f64, span: i32| (ratio.clamp(0.0, 1.0) * f64::from(span.max(0))).round() as i32;
-        Rect::new(w.x + at(rx, w.w - size), w.y + at(ry, w.h - size), size, size)
+        let at =
+            |ratio: f64, span: i32| (ratio.clamp(0.0, 1.0) * f64::from(span.max(0))).round() as i32;
+        Rect::new(
+            w.x + at(rx, w.w - size),
+            w.y + at(ry, w.h - size),
+            size,
+            size,
+        )
     }
 }
 
@@ -113,7 +145,13 @@ mod tests {
     use super::*;
 
     fn monitor(id: &str, work: Rect, primary: bool, scale: f32) -> Monitor {
-        Monitor { id: id.into(), bounds: work, work, primary, scale }
+        Monitor {
+            id: id.into(),
+            bounds: work,
+            work,
+            primary,
+            scale,
+        }
     }
 
     fn primary() -> Monitor {
@@ -133,7 +171,11 @@ mod tests {
     #[test]
     fn cannot_leave_the_desktop() {
         let all = [primary(), left()];
-        for (from, to) in [((5000, 500), (1872, 500)), ((900, 2000), (900, 992)), ((-9000, 0), (-2560, 0))] {
+        for (from, to) in [
+            ((5000, 500), (1872, 500)),
+            ((900, 2000), (900, 992)),
+            ((-9000, 0), (-2560, 0)),
+        ] {
             assert_eq!(
                 clamp_to_desktop(Rect::new(from.0, from.1, 48, 48), &all),
                 Rect::new(to.0, to.1, 48, 48)
@@ -149,7 +191,10 @@ mod tests {
         assert_eq!(snap(near_left, area, false, false, 24), near_left);
         assert_eq!(snap(near_left, area, true, false, 24).x, 0);
         assert_eq!(snap(near_left, area, false, true, 24), near_left);
-        assert_eq!(snap(near_corner, area, false, true, 24), Rect::new(0, 0, 48, 48));
+        assert_eq!(
+            snap(near_corner, area, false, true, 24),
+            Rect::new(0, 0, 48, 48)
+        );
     }
 
     #[test]
@@ -170,7 +215,10 @@ mod tests {
     #[test]
     fn panel_shrinks_to_a_tiny_work_area() {
         let work = Rect::new(0, 0, 300, 400);
-        assert_eq!(place_panel(Rect::new(100, 100, 48, 48), (380, 540), work, 8).0, work);
+        assert_eq!(
+            place_panel(Rect::new(100, 100, 48, 48), (380, 540), work, 8).0,
+            work
+        );
     }
 
     #[test]

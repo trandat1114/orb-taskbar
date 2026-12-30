@@ -19,7 +19,9 @@ pub struct Monitor {
 
 impl Monitor {
     pub fn nearest(monitors: &[Monitor], point: Point) -> Option<&Monitor> {
-        monitors.iter().min_by_key(|m| m.work.distance_squared(point))
+        monitors
+            .iter()
+            .min_by_key(|m| m.work.distance_squared(point))
     }
 }
 

@@ -14,8 +14,15 @@ pub struct AppGroup {
 }
 
 /// Programs that host many unrelated shortcuts; their path says nothing about the app.
-const HOSTS: [&str; 7] =
-    ["explorer.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "mmc.exe", "rundll32.exe", "msiexec.exe"];
+const HOSTS: [&str; 7] = [
+    "explorer.exe",
+    "cmd.exe",
+    "powershell.exe",
+    "pwsh.exe",
+    "mmc.exe",
+    "rundll32.exe",
+    "msiexec.exe",
+];
 
 /// Explorer folder windows often carry no AppUserModelID of their own.
 const EXPLORER_ID: &str = "microsoft.windows.explorer";
@@ -32,7 +39,9 @@ impl Identifier {
         let mut this = Self::default();
         for app in installed {
             let entry = (app.id.clone(), app.name.clone());
-            this.by_id.entry(app.id.to_lowercase()).or_insert_with(|| entry.clone());
+            this.by_id
+                .entry(app.id.to_lowercase())
+                .or_insert_with(|| entry.clone());
             if let Some(target) = app.target.as_deref().filter(|t| !t.is_empty()) {
                 let target = target.to_lowercase();
                 let file = target.rsplit(['\\', '/']).next().unwrap_or_default();
@@ -48,8 +57,13 @@ impl Identifier {
     pub fn identify(&self, window: &WindowSnapshot) -> (String, String, String) {
         let exe = window.exe.as_ref().map(|e| e.to_lowercase());
         let by_path = |e: &String| {
-            let explorer = e.ends_with("\\explorer.exe").then(|| self.by_id.get(EXPLORER_ID)).flatten();
-            let target = (!self.ambiguous.contains(e)).then(|| self.by_target.get(e)).flatten();
+            let explorer = e
+                .ends_with("\\explorer.exe")
+                .then(|| self.by_id.get(EXPLORER_ID))
+                .flatten();
+            let target = (!self.ambiguous.contains(e))
+                .then(|| self.by_target.get(e))
+                .flatten();
             explorer.or(target).or_else(|| self.by_id.get(e))
         };
         let found = window
@@ -60,8 +74,16 @@ impl Identifier {
         match found {
             Some((id, name)) => (id.clone(), name.clone(), id.clone()),
             None => {
-                let target = window.app_id.clone().or_else(|| window.exe.clone()).unwrap_or_default();
-                let key = if target.is_empty() { format!("window:{}", window.id.0) } else { target.clone() };
+                let target = window
+                    .app_id
+                    .clone()
+                    .or_else(|| window.exe.clone())
+                    .unwrap_or_default();
+                let key = if target.is_empty() {
+                    format!("window:{}", window.id.0)
+                } else {
+                    target.clone()
+                };
                 (key, window.name.clone(), target)
             }
         }
@@ -73,7 +95,12 @@ impl Identifier {
             let (key, name, launch_target) = self.identify(&window);
             match groups.iter_mut().find(|g| g.key.eq_ignore_ascii_case(&key)) {
                 Some(group) => group.windows.push(window),
-                None => groups.push(AppGroup { key, name, launch_target, windows: vec![window] }),
+                None => groups.push(AppGroup {
+                    key,
+                    name,
+                    launch_target,
+                    windows: vec![window],
+                }),
             }
         }
         groups
@@ -95,9 +122,18 @@ pub enum Command {
 }
 
 /// No outcome closes or terminates anything.
-pub fn decide(windows: &[WindowSnapshot], active: Option<WindowId>, behavior: ActiveBehavior) -> Command {
-    let Some(first) = windows.first() else { return Command::Launch };
-    let Some(current) = windows.iter().find(|w| Some(w.id) == active && !w.minimized) else {
+pub fn decide(
+    windows: &[WindowSnapshot],
+    active: Option<WindowId>,
+    behavior: ActiveBehavior,
+) -> Command {
+    let Some(first) = windows.first() else {
+        return Command::Launch;
+    };
+    let Some(current) = windows
+        .iter()
+        .find(|w| Some(w.id) == active && !w.minimized)
+    else {
         return Command::Activate(first.id);
     };
     match behavior {
@@ -124,15 +160,21 @@ mod tests {
 
     #[test]
     fn windows_group_under_the_installed_app() {
-        let installed =
-            [InstalledApp { id: "Vendor.Editor".into(), name: "Editor".into(), target: Some(r"C:\e.exe".into()) }];
+        let installed = [InstalledApp {
+            id: "Vendor.Editor".into(),
+            name: "Editor".into(),
+            target: Some(r"C:\e.exe".into()),
+        }];
         let groups = Identifier::new(&installed).group(vec![
             window(1, r"C:\E.EXE", false),
             window(2, r"C:\other.exe", false),
             window(3, r"C:\e.exe", false),
         ]);
         assert_eq!(groups.len(), 2);
-        assert_eq!((groups[0].name.as_str(), groups[0].windows.len()), ("Editor", 2));
+        assert_eq!(
+            (groups[0].name.as_str(), groups[0].windows.len()),
+            ("Editor", 2)
+        );
         assert_eq!(groups[1].name, "Fallback");
     }
 
@@ -151,8 +193,14 @@ mod tests {
             app("Two", "Two", r"C:\shared.exe"),
         ];
         let identifier = Identifier::new(&installed);
-        assert_eq!(identifier.identify(&window(1, explorer, false)).1, "File Explorer");
-        assert_eq!(identifier.identify(&window(2, r"C:\shared.exe", false)).1, "Fallback");
+        assert_eq!(
+            identifier.identify(&window(1, explorer, false)).1,
+            "File Explorer"
+        );
+        assert_eq!(
+            identifier.identify(&window(2, r"C:\shared.exe", false)).1,
+            "Fallback"
+        );
     }
 
     #[test]
@@ -162,10 +210,19 @@ mod tests {
         let one = WindowId(1);
         use ActiveBehavior::*;
         assert_eq!(decide(&[], None, Minimize), Command::Launch);
-        assert_eq!(decide(&minimized, Some(one), Minimize), Command::Activate(one));
-        assert_eq!(decide(&two, Some(WindowId(9)), Minimize), Command::Activate(one));
+        assert_eq!(
+            decide(&minimized, Some(one), Minimize),
+            Command::Activate(one)
+        );
+        assert_eq!(
+            decide(&two, Some(WindowId(9)), Minimize),
+            Command::Activate(one)
+        );
         assert_eq!(decide(&two, Some(one), Minimize), Command::Minimize(one));
         assert_eq!(decide(&two, Some(one), DoNothing), Command::Activate(one));
-        assert_eq!(decide(&two, Some(one), Cycle), Command::Activate(WindowId(2)));
+        assert_eq!(
+            decide(&two, Some(one), Cycle),
+            Command::Activate(WindowId(2))
+        );
     }
 }

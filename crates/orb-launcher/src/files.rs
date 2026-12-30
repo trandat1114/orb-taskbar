@@ -18,25 +18,36 @@ pub fn scan_files(roots: &[PathBuf]) -> Vec<Item> {
 }
 
 fn walk(directory: &Path, depth: usize, items: &mut Vec<Item>) {
-    let Ok(entries) = fs::read_dir(directory) else { return };
+    let Ok(entries) = fs::read_dir(directory) else {
+        return;
+    };
     for entry in entries.flatten() {
         if items.len() >= MAX_FILES {
             return;
         }
         let Ok(meta) = entry.metadata() else { continue };
         #[cfg(windows)]
-        if std::os::windows::fs::MetadataExt::file_attributes(&meta) & HIDDEN_OR_SYSTEM_OR_LINK != 0 {
+        if std::os::windows::fs::MetadataExt::file_attributes(&meta) & HIDDEN_OR_SYSTEM_OR_LINK != 0
+        {
             continue;
         }
         let name = entry.file_name().to_string_lossy().into_owned();
         if meta.is_dir() {
-            if depth < MAX_DEPTH && !matches!(name.as_str(), "node_modules" | "target" | "bin" | "obj" | ".git") {
+            if depth < MAX_DEPTH
+                && !matches!(
+                    name.as_str(),
+                    "node_modules" | "target" | "bin" | "obj" | ".git"
+                )
+            {
                 walk(&entry.path(), depth + 1, items);
             }
             continue;
         }
         let path = entry.path().to_string_lossy().into_owned();
-        let action = Action::Open { target: path.clone(), args: String::new() };
+        let action = Action::Open {
+            target: path.clone(),
+            args: String::new(),
+        };
         items.push(
             Item::new(format!("file:{path}"), name, ItemKind::File, action)
                 .subtitle(directory.to_string_lossy())

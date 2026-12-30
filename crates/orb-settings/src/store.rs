@@ -15,7 +15,9 @@ pub enum StoreError {
 
 /// A missing file gives the default; a corrupt one is kept as `.bad` and replaced by the default.
 pub fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
-    let Ok(bytes) = fs::read(path) else { return T::default() };
+    let Ok(bytes) = fs::read(path) else {
+        return T::default();
+    };
     // Tolerate the BOM that some Windows editors add.
     let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes);
     serde_json::from_slice(bytes).unwrap_or_else(|_| {
@@ -49,7 +51,10 @@ mod tests {
         let path = dir.join("settings.json");
         let settings = Settings {
             diameter: 60,
-            pinned: vec![PinnedApp { id: "id".into(), name: "Name".into() }],
+            pinned: vec![PinnedApp {
+                id: "id".into(),
+                name: "Name".into(),
+            }],
             ..Settings::default()
         };
         save(&path, &settings).unwrap();

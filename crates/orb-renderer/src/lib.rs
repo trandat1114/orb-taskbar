@@ -11,11 +11,18 @@ pub struct Color {
 
 impl Color {
     pub const fn rgba(r: u8, g: u8, b: u8, a: f32) -> Self {
-        Self { r: r as f32 / 255.0, g: g as f32 / 255.0, b: b as f32 / 255.0, a }
+        Self {
+            r: r as f32 / 255.0,
+            g: g as f32 / 255.0,
+            b: b as f32 / 255.0,
+            a,
+        }
     }
 
     pub fn hex(text: &str, alpha: f32) -> Option<Self> {
-        let digits = text.strip_prefix('#').filter(|d| d.len() == 6 && d.is_ascii())?;
+        let digits = text
+            .strip_prefix('#')
+            .filter(|d| d.len() == 6 && d.is_ascii())?;
         let part = |i: usize| u8::from_str_radix(&digits[i..i + 2], 16).ok();
         Some(Self::rgba(part(0)?, part(2)?, part(4)?, alpha))
     }
@@ -35,7 +42,8 @@ pub struct Theme {
 impl Theme {
     pub fn new(background: &str, accent: &str, opacity: f32) -> Self {
         Self {
-            background: Color::hex(background, opacity).unwrap_or(Color::rgba(0x16, 0x18, 0x1D, opacity)),
+            background: Color::hex(background, opacity)
+                .unwrap_or(Color::rgba(0x16, 0x18, 0x1D, opacity)),
             accent: Color::hex(accent, 1.0).unwrap_or(Color::rgba(0x7A, 0xA2, 0xF7, 1.0)),
             text: Color::rgba(0xF2, 0xF4, 0xF8, 1.0),
             muted: Color::rgba(0x9A, 0xA1, 0xAE, 1.0),
@@ -83,12 +91,33 @@ pub enum Font {
 
 #[derive(Clone, Debug)]
 pub enum Primitive {
-    Rect { rect: RectF, radius: f32, fill: Option<Color>, stroke: Option<(Color, f32)> },
-    Ellipse { cx: f32, cy: f32, radius: f32, fill: Option<Color>, stroke: Option<(Color, f32)> },
+    Rect {
+        rect: RectF,
+        radius: f32,
+        fill: Option<Color>,
+        stroke: Option<(Color, f32)>,
+    },
+    Ellipse {
+        cx: f32,
+        cy: f32,
+        radius: f32,
+        fill: Option<Color>,
+        stroke: Option<(Color, f32)>,
+    },
     /// Single line, vertically centred, trimmed with an ellipsis.
-    Text { rect: RectF, text: String, font: Font, color: Color, align: Align },
+    Text {
+        rect: RectF,
+        text: String,
+        font: Font,
+        color: Color,
+        align: Align,
+    },
     /// `fallback` is drawn while the image is loading or when there is none.
-    Icon { rect: RectF, source: String, fallback: String },
+    Icon {
+        rect: RectF,
+        source: String,
+        fallback: String,
+    },
     PushClip(RectF),
     PopClip,
 }
@@ -106,8 +135,20 @@ pub fn orb_scene(diameter: f32, theme: &Theme) -> Scene {
             fill: Some(theme.background),
             stroke: Some((theme.outline, 1.0)),
         },
-        Primitive::Ellipse { cx: c, cy: c, radius: diameter * 0.2, fill: None, stroke: Some((theme.accent, 2.0)) },
-        Primitive::Ellipse { cx: c, cy: c, radius: diameter * 0.065, fill: Some(theme.accent), stroke: None },
+        Primitive::Ellipse {
+            cx: c,
+            cy: c,
+            radius: diameter * 0.2,
+            fill: None,
+            stroke: Some((theme.accent, 2.0)),
+        },
+        Primitive::Ellipse {
+            cx: c,
+            cy: c,
+            radius: diameter * 0.065,
+            fill: Some(theme.accent),
+            stroke: None,
+        },
     ]
 }
 
@@ -122,9 +163,17 @@ pub struct Transition {
 /// `None` means appear instantly.
 pub fn open_transition(animated: bool, reduced_motion: bool) -> Option<Transition> {
     animated.then_some(if reduced_motion {
-        Transition { seconds: 0.08, from_opacity: 0.0, from_scale: 1.0 }
+        Transition {
+            seconds: 0.08,
+            from_opacity: 0.0,
+            from_scale: 1.0,
+        }
     } else {
-        Transition { seconds: 0.14, from_opacity: 0.0, from_scale: 0.96 }
+        Transition {
+            seconds: 0.14,
+            from_opacity: 0.0,
+            from_scale: 0.96,
+        }
     })
 }
 
@@ -136,7 +185,9 @@ mod tests {
     fn background_carries_the_opacity() {
         let theme = Theme::new("#16181D", "#7AA2F7", 0.8);
         let scene = orb_scene(48.0, &theme);
-        assert!(matches!(scene[0], Primitive::Ellipse { fill: Some(c), radius, .. } if c.a == 0.8 && radius == 23.0));
+        assert!(
+            matches!(scene[0], Primitive::Ellipse { fill: Some(c), radius, .. } if c.a == 0.8 && radius == 23.0)
+        );
         assert_eq!(Color::hex("bad", 1.0), None);
     }
 

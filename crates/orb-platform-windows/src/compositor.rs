@@ -8,11 +8,15 @@ use orb_renderer::{Align, Color, Font, Primitive, RectF, Scene, Transition};
 use windows::Win32::Foundation::{GENERIC_WRITE, HMODULE, POINT};
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
-use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
+use windows::Win32::Graphics::Direct3D::{
+    D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP,
+};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::DirectComposition::*;
 use windows::Win32::Graphics::DirectWrite::*;
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM,
+};
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
@@ -33,7 +37,11 @@ impl Resources {
     fn new() -> anyhow::Result<Self> {
         // SAFETY: standard factory creation.
         let dwrite = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)? };
-        Ok(Self { dwrite, formats: HashMap::new(), bitmaps: HashMap::new() })
+        Ok(Self {
+            dwrite,
+            formats: HashMap::new(),
+            bitmaps: HashMap::new(),
+        })
     }
 
     fn format(&mut self, font: Font, align: Align) -> anyhow::Result<IDWriteTextFormat> {
@@ -45,7 +53,11 @@ impl Resources {
             Font::Strong => ("Segoe UI Variable Text", 12.0, DWRITE_FONT_WEIGHT_SEMI_BOLD),
             Font::Small => ("Segoe UI Variable Text", 11.0, DWRITE_FONT_WEIGHT_NORMAL),
             Font::Input => ("Segoe UI Variable Text", 14.0, DWRITE_FONT_WEIGHT_NORMAL),
-            Font::Clock => ("Segoe UI Variable Display", 22.0, DWRITE_FONT_WEIGHT_SEMI_BOLD),
+            Font::Clock => (
+                "Segoe UI Variable Display",
+                22.0,
+                DWRITE_FONT_WEIGHT_SEMI_BOLD,
+            ),
             Font::Symbol => ("Segoe Fluent Icons", 14.0, DWRITE_FONT_WEIGHT_NORMAL),
         };
         // SAFETY: strings outlive the calls.
@@ -67,8 +79,10 @@ impl Resources {
                 Align::End => DWRITE_TEXT_ALIGNMENT_TRAILING,
             })?;
             let ellipsis = self.dwrite.CreateEllipsisTrimmingSign(&format)?;
-            let trimming =
-                DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, ..Default::default() };
+            let trimming = DWRITE_TRIMMING {
+                granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+                ..Default::default()
+            };
             format.SetTrimming(&trimming, &ellipsis)?;
             format
         };
@@ -78,11 +92,21 @@ impl Resources {
 }
 
 fn color(c: Color) -> D2D1_COLOR_F {
-    D2D1_COLOR_F { r: c.r, g: c.g, b: c.b, a: c.a }
+    D2D1_COLOR_F {
+        r: c.r,
+        g: c.g,
+        b: c.b,
+        a: c.a,
+    }
 }
 
 fn rect(r: RectF) -> D2D_RECT_F {
-    D2D_RECT_F { left: r.x, top: r.y, right: r.x + r.w, bottom: r.y + r.h }
+    D2D_RECT_F {
+        left: r.x,
+        top: r.y,
+        right: r.x + r.w,
+        bottom: r.y + r.h,
+    }
 }
 
 /// Executes a scene. Must be called between `BeginDraw` and `EndDraw`.
@@ -100,8 +124,17 @@ fn draw(
         let brush = target.CreateSolidColorBrush(&color(Color::rgba(0, 0, 0, 0.0)), None)?;
         for primitive in scene {
             match primitive {
-                Primitive::Rect { rect: r, radius, fill, stroke } => {
-                    let shape = D2D1_ROUNDED_RECT { rect: rect(*r), radiusX: *radius, radiusY: *radius };
+                Primitive::Rect {
+                    rect: r,
+                    radius,
+                    fill,
+                    stroke,
+                } => {
+                    let shape = D2D1_ROUNDED_RECT {
+                        rect: rect(*r),
+                        radiusX: *radius,
+                        radiusY: *radius,
+                    };
                     if let Some(fill) = fill {
                         brush.SetColor(&color(*fill));
                         target.FillRoundedRectangle(&shape, &brush);
@@ -111,9 +144,18 @@ fn draw(
                         target.DrawRoundedRectangle(&shape, &brush, *width, None);
                     }
                 }
-                Primitive::Ellipse { cx, cy, radius, fill, stroke } => {
-                    let shape =
-                        D2D1_ELLIPSE { point: Vector2 { x: *cx, y: *cy }, radiusX: *radius, radiusY: *radius };
+                Primitive::Ellipse {
+                    cx,
+                    cy,
+                    radius,
+                    fill,
+                    stroke,
+                } => {
+                    let shape = D2D1_ELLIPSE {
+                        point: Vector2 { x: *cx, y: *cy },
+                        radiusX: *radius,
+                        radiusY: *radius,
+                    };
                     if let Some(fill) = fill {
                         brush.SetColor(&color(*fill));
                         target.FillEllipse(&shape, &brush);
@@ -123,7 +165,13 @@ fn draw(
                         target.DrawEllipse(&shape, &brush, *width, None);
                     }
                 }
-                Primitive::Text { rect: r, text, font, color: c, align } => {
+                Primitive::Text {
+                    rect: r,
+                    text,
+                    font,
+                    color: c,
+                    align,
+                } => {
                     let format = resources.format(*font, *align)?;
                     let text: Vec<u16> = text.encode_utf16().collect();
                     brush.SetColor(&color(*c));
@@ -136,7 +184,11 @@ fn draw(
                         DWRITE_MEASURING_MODE_NATURAL,
                     );
                 }
-                Primitive::Icon { rect: r, source, fallback } => {
+                Primitive::Icon {
+                    rect: r,
+                    source,
+                    fallback,
+                } => {
                     let Some(image) = icons.get(source).filter(|i| !i.bgra.is_empty()) else {
                         let format = resources.format(Font::Body, Align::Center)?;
                         let text: Vec<u16> = fallback.encode_utf16().collect();
@@ -161,7 +213,10 @@ fn draw(
                             dpiY: 96.0,
                         };
                         let bitmap = target.CreateBitmap(
-                            D2D_SIZE_U { width: image.width, height: image.height },
+                            D2D_SIZE_U {
+                                width: image.width,
+                                height: image.height,
+                            },
                             Some(image.bgra.as_ptr().cast()),
                             image.width * 4,
                             &properties,
@@ -225,13 +280,18 @@ impl Compositor {
         // WARP rasterises these small, rarely redrawn surfaces on the CPU; DWM still composites them
         // on the GPU. Measured against a hardware device: about 0.7 s faster start and 45 MB less
         // private memory, because no GPU vendor driver is loaded into the process.
-        let d3d = d3d_device(D3D_DRIVER_TYPE_WARP).or_else(|_| d3d_device(D3D_DRIVER_TYPE_HARDWARE))?;
+        let d3d =
+            d3d_device(D3D_DRIVER_TYPE_WARP).or_else(|_| d3d_device(D3D_DRIVER_TYPE_HARDWARE))?;
         // SAFETY: interfaces are valid for the duration of each call.
         unsafe {
-            let factory: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
+            let factory: ID2D1Factory1 =
+                D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
             let d2d = factory.CreateDevice(&d3d.cast::<IDXGIDevice>()?)?;
             let dcomp: IDCompositionDesktopDevice = DCompositionCreateDevice2(&d2d)?;
-            Ok(Self { dcomp, resources: Resources::new()? })
+            Ok(Self {
+                dcomp,
+                resources: Resources::new()?,
+            })
         }
     }
 
@@ -257,7 +317,14 @@ impl Compositor {
             visual.SetEffect(&effect)?;
             visual.SetTransform(&transform)?;
             target.SetRoot(&visual)?;
-            Ok(Surface { _target: target, visual, content, effect, transform, size: (width, height) })
+            Ok(Surface {
+                _target: target,
+                visual,
+                content,
+                effect,
+                transform,
+                size: (width, height),
+            })
         }
     }
 
@@ -284,7 +351,10 @@ impl Compositor {
             let mut offset = POINT::default();
             let context: ID2D1DeviceContext = surface.content.BeginDraw(None, &mut offset)?;
             context.SetDpi(96.0 * scale, 96.0 * scale);
-            context.SetTransform(&Matrix3x2::translation(offset.x as f32 / scale, offset.y as f32 / scale));
+            context.SetTransform(&Matrix3x2::translation(
+                offset.x as f32 / scale,
+                offset.y as f32 / scale,
+            ));
             context.Clear(Some(&color(Color::rgba(0, 0, 0, 0.0))));
             let result = draw(&context, &mut self.resources, scene, icons);
             surface.content.EndDraw()?;
@@ -294,26 +364,46 @@ impl Compositor {
     }
 
     /// Cubic ease-out from `from` to `to`, evaluated by the compositor.
-    fn animation(&self, from: f32, to: f32, seconds: f64) -> anyhow::Result<IDCompositionAnimation> {
+    fn animation(
+        &self,
+        from: f32,
+        to: f32,
+        seconds: f64,
+    ) -> anyhow::Result<IDCompositionAnimation> {
         let (delta, d) = (to - from, seconds as f32);
         // SAFETY: plain value arguments.
         unsafe {
             let animation = self.dcomp.CreateAnimation()?;
-            animation.AddCubic(0.0, from, 3.0 * delta / d, -3.0 * delta / (d * d), delta / (d * d * d))?;
+            animation.AddCubic(
+                0.0,
+                from,
+                3.0 * delta / d,
+                -3.0 * delta / (d * d),
+                delta / (d * d * d),
+            )?;
             animation.End(seconds, to)?;
             Ok(animation)
         }
     }
 
     /// `origin` is the point (surface pixels) the content grows from.
-    pub fn open(&self, surface: &Surface, transition: Option<Transition>, origin: (f32, f32)) -> anyhow::Result<()> {
+    pub fn open(
+        &self,
+        surface: &Surface,
+        transition: Option<Transition>,
+        origin: (f32, f32),
+    ) -> anyhow::Result<()> {
         // SAFETY: interfaces belong to this device.
         unsafe {
             surface.transform.SetCenterX2(origin.0)?;
             surface.transform.SetCenterY2(origin.1)?;
             match transition {
                 Some(t) => {
-                    surface.effect.SetOpacity(&self.animation(t.from_opacity, 1.0, t.seconds)?)?;
+                    surface.effect.SetOpacity(&self.animation(
+                        t.from_opacity,
+                        1.0,
+                        t.seconds,
+                    )?)?;
                     if t.from_scale != 1.0 {
                         let grow = self.animation(t.from_scale, 1.0, t.seconds)?;
                         surface.transform.SetScaleX(&grow)?;
@@ -363,8 +453,14 @@ pub fn render_png(
 ) -> anyhow::Result<()> {
     // SAFETY: COM is initialised on this thread and all objects outlive their use.
     unsafe {
-        let wic: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
-        let bitmap = wic.CreateBitmap(size.0, size.1, &GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad)?;
+        let wic: IWICImagingFactory =
+            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
+        let bitmap = wic.CreateBitmap(
+            size.0,
+            size.1,
+            &GUID_WICPixelFormat32bppPBGRA,
+            WICBitmapCacheOnLoad,
+        )?;
         let factory: ID2D1Factory1 = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
         let properties = D2D1_RENDER_TARGET_PROPERTIES {
             pixelFormat: D2D1_PIXEL_FORMAT {

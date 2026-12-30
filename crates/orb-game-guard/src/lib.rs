@@ -67,7 +67,8 @@ impl Guard {
         still_fullscreen: impl Fn(WindowId) -> Option<String>,
     ) -> Update {
         let enabled = settings.gaming == Gaming::HideCompletely;
-        let protected = enabled && foreground.is_some_and(|(_, facts, _)| is_protected(facts, settings));
+        let protected =
+            enabled && foreground.is_some_and(|(_, facts, _)| is_protected(facts, settings));
         if protected {
             self.game = foreground.map(|(id, _, _)| id);
         }
@@ -84,7 +85,10 @@ impl Guard {
         }
         let changed = (hide != self.hidden).then_some(hide);
         self.hidden = hide;
-        Update { changed, watch: self.game.is_some() }
+        Update {
+            changed,
+            watch: self.game.is_some(),
+        }
     }
 }
 
@@ -93,18 +97,44 @@ mod tests {
     use super::*;
 
     fn facts(process: &str) -> ForegroundFacts {
-        ForegroundFacts { covers_monitor: true, process: process.into(), ..Default::default() }
+        ForegroundFacts {
+            covers_monitor: true,
+            process: process.into(),
+            ..Default::default()
+        }
     }
 
     #[test]
     fn detection_rules() {
         let mut s = Settings::default();
         assert!(is_protected(&facts("game"), &s));
-        let exclusive = ForegroundFacts { exclusive_fullscreen: true, process: "game".into(), ..Default::default() };
+        let exclusive = ForegroundFacts {
+            exclusive_fullscreen: true,
+            process: "game".into(),
+            ..Default::default()
+        };
         assert!(is_protected(&exclusive, &s));
-        assert!(!is_protected(&ForegroundFacts { covers_monitor: false, ..facts("game") }, &s));
-        assert!(!is_protected(&ForegroundFacts { maximized_frame: true, ..facts("game") }, &s));
-        assert!(!is_protected(&ForegroundFacts { shell: true, ..facts("game") }, &s));
+        assert!(!is_protected(
+            &ForegroundFacts {
+                covers_monitor: false,
+                ..facts("game")
+            },
+            &s
+        ));
+        assert!(!is_protected(
+            &ForegroundFacts {
+                maximized_frame: true,
+                ..facts("game")
+            },
+            &s
+        ));
+        assert!(!is_protected(
+            &ForegroundFacts {
+                shell: true,
+                ..facts("game")
+            },
+            &s
+        ));
         assert!(!is_protected(&facts("Explorer"), &s));
         s.ignored_processes = vec!["vlc.exe".into()];
         assert!(!is_protected(&facts("vlc"), &s));
@@ -123,12 +153,29 @@ mod tests {
         let same = |_| Some("A".to_string());
 
         let u = guard.update(&s, Some((game, &g, "A")), "A", same);
-        assert_eq!(u, Update { changed: Some(true), watch: true });
+        assert_eq!(
+            u,
+            Update {
+                changed: Some(true),
+                watch: true
+            }
+        );
         // Focus to monitor B: the game is still under the orb on A.
-        assert_eq!(guard.update(&s, Some((WindowId(2), &desktop, "B")), "A", same).changed, None);
+        assert_eq!(
+            guard
+                .update(&s, Some((WindowId(2), &desktop, "B")), "A", same)
+                .changed,
+            None
+        );
         // The game leaves fullscreen.
         let u = guard.update(&s, Some((WindowId(2), &desktop, "B")), "A", |_| None);
-        assert_eq!(u, Update { changed: Some(false), watch: false });
+        assert_eq!(
+            u,
+            Update {
+                changed: Some(false),
+                watch: false
+            }
+        );
     }
 
     #[test]
@@ -139,6 +186,12 @@ mod tests {
         let on_a = |_| Some("A".to_string());
         guard.update(&s, Some((WindowId(1), &g, "A")), "B", on_a);
         let u = guard.update(&s, Some((WindowId(2), &desktop, "B")), "B", on_a);
-        assert_eq!(u, Update { changed: Some(false), watch: true });
+        assert_eq!(
+            u,
+            Update {
+                changed: Some(false),
+                watch: true
+            }
+        );
     }
 }

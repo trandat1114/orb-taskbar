@@ -33,7 +33,11 @@ pub fn next(state: OrbState, trigger: Trigger) -> OrbState {
     use Trigger as T;
 
     if state == GamingHidden {
-        return if trigger == T::GameExited { Collapsed } else { state };
+        return if trigger == T::GameExited {
+            Collapsed
+        } else {
+            state
+        };
     }
     match (state, trigger) {
         (_, T::GameEntered) => GamingHidden,
@@ -85,7 +89,10 @@ mod tests {
 
     #[test]
     fn hotkey_opens_search_without_a_click() {
-        assert_eq!(next(OrbState::Collapsed, Trigger::SearchHotkey), OrbState::Searching);
+        assert_eq!(
+            next(OrbState::Collapsed, Trigger::SearchHotkey),
+            OrbState::Searching
+        );
     }
 
     #[test]
@@ -100,9 +107,20 @@ mod tests {
     #[test]
     fn only_game_exit_leaves_gaming_hidden() {
         use Trigger::*;
-        for t in [Click, SearchHotkey, QueryEntered, Dismiss, DragStart, DragEnd, GameEntered] {
+        for t in [
+            Click,
+            SearchHotkey,
+            QueryEntered,
+            Dismiss,
+            DragStart,
+            DragEnd,
+            GameEntered,
+        ] {
             assert_eq!(next(OrbState::GamingHidden, t), OrbState::GamingHidden);
         }
-        assert_eq!(next(OrbState::GamingHidden, GameExited), OrbState::Collapsed);
+        assert_eq!(
+            next(OrbState::GamingHidden, GameExited),
+            OrbState::Collapsed
+        );
     }
 }

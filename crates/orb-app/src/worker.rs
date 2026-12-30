@@ -30,29 +30,31 @@ impl Worker {
     pub fn start(waker: Waker) -> anyhow::Result<Self> {
         let (jobs, inbox) = channel::<Job>();
         let (outbox, results) = channel::<Done>();
-        thread::Builder::new().name("orb-worker".into()).spawn(move || {
-            init_com();
-            for job in inbox {
-                let done = match job {
-                    Job::IndexApps => match installed_apps() {
-                        Ok(apps) => Done::Apps(apps),
-                        Err(error) => {
-                            tracing::warn!(%error, "application index failed");
-                            Done::Apps(Vec::new())
+        thread::Builder::new()
+            .name("orb-worker".into())
+            .spawn(move || {
+                init_com();
+                for job in inbox {
+                    let done = match job {
+                        Job::IndexApps => match installed_apps() {
+                            Ok(apps) => Done::Apps(apps),
+                            Err(error) => {
+                                tracing::warn!(%error, "application index failed");
+                                Done::Apps(Vec::new())
+                            }
+                        },
+                        Job::ScanFiles(roots) => Done::Files(orb_launcher::scan_files(&roots)),
+                        Job::Icon(source) => {
+                            let image = load_icon(&source, 48).unwrap_or_default();
+                            Done::Icon(source, image)
                         }
-                    },
-                    Job::ScanFiles(roots) => Done::Files(orb_launcher::scan_files(&roots)),
-                    Job::Icon(source) => {
-                        let image = load_icon(&source, 48).unwrap_or_default();
-                        Done::Icon(source, image)
+                    };
+                    if outbox.send(done).is_err() {
+                        break;
                     }
-                };
-                if outbox.send(done).is_err() {
-                    break;
+                    waker.wake();
                 }
-                waker.wake();
-            }
-        })?;
+            })?;
         Ok(Self { jobs, results })
     }
 
