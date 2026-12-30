@@ -34,7 +34,12 @@ fn score_token(token: &str, text: &str) -> Option<i32> {
         return Some(900 - length);
     }
     let found = text.find(token);
-    let at_word = |i: usize| text[..i].chars().next_back().is_none_or(|c| !c.is_alphanumeric());
+    let at_word = |i: usize| {
+        text[..i]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !c.is_alphanumeric())
+    };
     if found.is_some_and(at_word) {
         return Some(700 - length);
     }
@@ -61,7 +66,11 @@ fn score_token(token: &str, text: &str) -> Option<i32> {
     for wanted in token.chars() {
         let (i, _) = chars.find(|&(_, c)| c == wanted)?;
         if let Some(p) = previous {
-            total += if i == p + 1 { 8 } else { -((i - p).min(10) as i32) };
+            total += if i == p + 1 {
+                8
+            } else {
+                -((i - p).min(10) as i32)
+            };
         }
         previous = Some(i);
     }
@@ -101,9 +110,16 @@ pub enum SystemCommand {
 /// What selecting an item does. Data only, so it can be tested.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
-    App { key: String, name: String, target: String },
+    App {
+        key: String,
+        name: String,
+        target: String,
+    },
     Window(WindowId),
-    Open { target: String, args: String },
+    Open {
+        target: String,
+        args: String,
+    },
     System(SystemCommand),
     Setting(usize),
     OpenSettings,
@@ -111,6 +127,15 @@ pub enum Action {
     RestoreDefaults,
     ToggleOrb,
     Exit,
+    /// The speaker level; changed in steps.
+    Volume,
+    Mute,
+    /// A keyboard layout handle.
+    Language(usize),
+    /// A saved Wi-Fi profile.
+    Wifi(String),
+    /// A power scheme GUID.
+    PowerPlan(u128),
 }
 
 #[derive(Clone, Debug)]
@@ -134,7 +159,12 @@ pub struct Item {
 }
 
 impl Item {
-    pub fn new(key: impl Into<String>, title: impl Into<String>, kind: ItemKind, action: Action) -> Self {
+    pub fn new(
+        key: impl Into<String>,
+        title: impl Into<String>,
+        kind: ItemKind,
+        action: Action,
+    ) -> Self {
         let title = title.into();
         Self {
             folded_title: fold(&title),
@@ -200,7 +230,9 @@ pub fn search<'a>(query: &str, items: impl Iterator<Item = &'a Item>, max: usize
     let query = fold(query.trim());
     let mut best: HashMap<&str, (&Item, i32)> = HashMap::new();
     for item in items {
-        let Some(score) = item.rank(&query) else { continue };
+        let Some(score) = item.rank(&query) else {
+            continue;
+        };
         let entry = best.entry(&item.key).or_insert((item, score));
         if score > entry.1 {
             *entry = (item, score);
@@ -209,7 +241,12 @@ pub fn search<'a>(query: &str, items: impl Iterator<Item = &'a Item>, max: usize
     // A built-in command that duplicates an app (e.g. Task Manager) is listed once.
     let apps: Vec<&str> = best
         .values()
-        .filter(|(i, _)| matches!(i.kind, ItemKind::Installed | ItemKind::Running | ItemKind::Pinned))
+        .filter(|(i, _)| {
+            matches!(
+                i.kind,
+                ItemKind::Installed | ItemKind::Running | ItemKind::Pinned
+            )
+        })
         .map(|(i, _)| i.folded_title.as_str())
         .collect();
     let mut ranked: Vec<(&Item, i32)> = best
@@ -217,7 +254,10 @@ pub fn search<'a>(query: &str, items: impl Iterator<Item = &'a Item>, max: usize
         .copied()
         .filter(|(i, _)| i.kind != ItemKind::System || !apps.contains(&i.folded_title.as_str()))
         .collect();
-    ranked.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.folded_title.cmp(&b.0.folded_title)));
+    ranked.sort_by(|a, b| {
+        b.1.cmp(&a.1)
+            .then_with(|| a.0.folded_title.cmp(&b.0.folded_title))
+    });
     ranked.into_iter().take(max).map(|(i, _)| i).collect()
 }
 

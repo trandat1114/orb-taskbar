@@ -13,14 +13,18 @@ use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, POINT, RECT,
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
-use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
+use windows::Win32::Storage::FileSystem::{
+    GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
+};
 use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::System::Power::SetSuspendState;
 use windows::Win32::System::Threading::*;
-use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
+use windows::Win32::UI::Accessibility::{
+    HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent, WINEVENTPROC,
+};
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
@@ -67,13 +71,21 @@ fn describe_monitor(monitor: HMONITOR) -> Option<Monitor> {
         }
         let device = wide_to_string(&info.szDevice);
         // The interface id survives reboots and re-ordering better than \\.\DISPLAYn.
-        let mut display = DISPLAY_DEVICEW { cb: size_of::<DISPLAY_DEVICEW>() as u32, ..Default::default() };
-        let found = EnumDisplayDevicesW(PCWSTR(info.szDevice.as_ptr()), 0, &mut display, 1).as_bool();
+        let mut display = DISPLAY_DEVICEW {
+            cb: size_of::<DISPLAY_DEVICEW>() as u32,
+            ..Default::default()
+        };
+        let found =
+            EnumDisplayDevicesW(PCWSTR(info.szDevice.as_ptr()), 0, &mut display, 1).as_bool();
         let interface = wide_to_string(&display.DeviceID);
         let (mut dpi, mut dpi_y) = (96, 96);
         let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y);
         Some(Monitor {
-            id: if found && !interface.is_empty() { interface } else { device },
+            id: if found && !interface.is_empty() {
+                interface
+            } else {
+                device
+            },
             bounds: rect(info.monitorInfo.rcMonitor),
             work: rect(info.monitorInfo.rcWork),
             primary: info.monitorInfo.dwFlags & 1 != 0,
@@ -147,7 +159,10 @@ fn class_name(hwnd: HWND) -> String {
 }
 
 fn is_shell_window(hwnd: HWND) -> bool {
-    matches!(class_name(hwnd).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
+    matches!(
+        class_name(hwnd).as_str(),
+        "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+    )
 }
 
 fn process_id(hwnd: HWND) -> u32 {
@@ -159,14 +174,18 @@ fn process_id(hwnd: HWND) -> u32 {
     pid
 }
 
-fn process_path(pid: u32) -> Option<String> {
+pub(crate) fn process_path(pid: u32) -> Option<String> {
     let mut buffer = [0u16; 1024];
     let mut size = buffer.len() as u32;
     // SAFETY: the handle is closed; `size` is the buffer capacity.
     unsafe {
         let process: HANDLE = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let result =
-            QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(buffer.as_mut_ptr()), &mut size);
+        let result = QueryFullProcessImageNameW(
+            process,
+            PROCESS_NAME_WIN32,
+            PWSTR(buffer.as_mut_ptr()),
+            &mut size,
+        );
         let _ = CloseHandle(process);
         result.ok()?;
     }
@@ -174,18 +193,23 @@ fn process_path(pid: u32) -> Option<String> {
 }
 
 fn file_stem(path: &str) -> String {
-    Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+    Path::new(path)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 /// `FileDescription` from the version resource, cached per executable.
-fn description(exe: &str) -> String {
+pub(crate) fn description(exe: &str) -> String {
     thread_local! {
         static CACHE: std::cell::RefCell<HashMap<String, String>> = Default::default();
     }
     if let Some(name) = CACHE.with_borrow(|c| c.get(exe).cloned()) {
         return name;
     }
-    let name = read_description(exe).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| file_stem(exe));
+    let name = read_description(exe)
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| file_stem(exe));
     CACHE.with_borrow_mut(|c| c.insert(exe.into(), name.clone()));
     name
 }
@@ -202,15 +226,25 @@ fn read_description(exe: &str) -> Option<String> {
         let mut data = vec![0u8; size as usize];
         GetFileVersionInfoW(&path, None, size, data.as_mut_ptr().cast()).ok()?;
         let (mut value, mut length) = (std::ptr::null_mut::<c_void>(), 0u32);
-        if !VerQueryValueW(data.as_ptr().cast(), w!(r"\VarFileInfo\Translation"), &mut value, &mut length)
-            .as_bool()
+        if !VerQueryValueW(
+            data.as_ptr().cast(),
+            w!(r"\VarFileInfo\Translation"),
+            &mut value,
+            &mut length,
+        )
+        .as_bool()
             || length < 4
         {
             return None;
         }
         let pair = std::slice::from_raw_parts(value.cast::<u16>(), 2);
-        let key = HSTRING::from(format!(r"\StringFileInfo\{:04x}{:04x}\FileDescription", pair[0], pair[1]));
-        if !VerQueryValueW(data.as_ptr().cast(), &key, &mut value, &mut length).as_bool() || length == 0 {
+        let key = HSTRING::from(format!(
+            r"\StringFileInfo\{:04x}{:04x}\FileDescription",
+            pair[0], pair[1]
+        ));
+        if !VerQueryValueW(data.as_ptr().cast(), &key, &mut value, &mut length).as_bool()
+            || length == 0
+        {
             return None;
         }
         let text = std::slice::from_raw_parts(value.cast::<u16>(), length as usize);
@@ -258,7 +292,9 @@ pub fn describe_window(window: WindowId) -> Option<WindowSnapshot> {
         let exe = process_path(pid);
         // The UWP frame host is not the app; its window title is the better name.
         let name = match &exe {
-            Some(path) if !path.to_lowercase().ends_with("applicationframehost.exe") => description(path),
+            Some(path) if !path.to_lowercase().ends_with("applicationframehost.exe") => {
+                description(path)
+            }
             _ => title.clone(),
         };
         Some(WindowSnapshot {
@@ -311,7 +347,10 @@ fn covers_monitor(hwnd: HWND) -> Option<bool> {
 pub fn foreground_facts(window: WindowId) -> (ForegroundFacts, String) {
     let hwnd = handle(window);
     let pid = process_id(hwnd);
-    let mut facts = ForegroundFacts { own: pid == std::process::id(), ..Default::default() };
+    let mut facts = ForegroundFacts {
+        own: pid == std::process::id(),
+        ..Default::default()
+    };
     let monitor = monitor_of(hwnd).map(|m| m.id).unwrap_or_default();
     if !facts.own {
         facts.shell = is_shell_window(hwnd);
@@ -320,7 +359,10 @@ pub fn foreground_facts(window: WindowId) -> (ForegroundFacts, String) {
         // SAFETY: queries only.
         unsafe {
             let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
-            facts.maximized_frame = IsZoomed(hwnd).as_bool() && style & WS_CAPTION.0 == WS_CAPTION.0;
+            // With the taskbar auto-hidden a maximized window covers the monitor,
+            // frameless ones too; a fullscreen window drops both the caption and the frame.
+            let framed = style & WS_CAPTION.0 == WS_CAPTION.0 || style & WS_THICKFRAME.0 != 0;
+            facts.maximized_frame = IsZoomed(hwnd).as_bool() && framed;
             facts.exclusive_fullscreen =
                 SHQueryUserNotificationState().is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN);
         }
@@ -333,7 +375,9 @@ pub fn still_fullscreen(window: WindowId) -> Option<String> {
     let hwnd = handle(window);
     // SAFETY: queries tolerate stale handles.
     let visible = unsafe {
-        IsWindow(Some(hwnd)).as_bool() && IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool()
+        IsWindow(Some(hwnd)).as_bool()
+            && IsWindowVisible(hwnd).as_bool()
+            && !IsIconic(hwnd).as_bool()
     };
     (visible && covers_monitor(hwnd)?).then(|| monitor_of(hwnd).map(|m| m.id))?
 }
@@ -351,7 +395,11 @@ pub fn activate(window: WindowId) {
         }
         // A modal dialog must keep the focus.
         let popup = GetLastActivePopup(hwnd);
-        let _ = SetForegroundWindow(if IsWindowVisible(popup).as_bool() { popup } else { hwnd });
+        let _ = SetForegroundWindow(if IsWindowVisible(popup).as_bool() {
+            popup
+        } else {
+            hwnd
+        });
     }
 }
 
@@ -368,19 +416,32 @@ pub fn minimize(window: WindowId) {
 pub fn open(target: &str, arguments: &str) -> bool {
     let (target, arguments) = (HSTRING::from(target), HSTRING::from(arguments));
     // SAFETY: strings outlive the call.
-    let result = unsafe { ShellExecuteW(None, w!("open"), &target, &arguments, None, SW_SHOWNORMAL) };
+    let result =
+        unsafe { ShellExecuteW(None, w!("open"), &target, &arguments, None, SW_SHOWNORMAL) };
     result.0 as isize > 32
 }
 
 fn media_key(key: VIRTUAL_KEY) {
     let input = |flags| INPUT {
         r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: key, dwFlags: flags, ..Default::default() } },
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: key,
+                dwFlags: flags,
+                ..Default::default()
+            },
+        },
     };
     // Synthesises a media key for volume and playback; nothing is hooked.
     // SAFETY: the structures match `size_of::<INPUT>()`.
     unsafe {
-        SendInput(&[input(KEYEVENTF_EXTENDEDKEY), input(KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP)], size_of::<INPUT>() as i32);
+        SendInput(
+            &[
+                input(KEYEVENTF_EXTENDEDKEY),
+                input(KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP),
+            ],
+            size_of::<INPUT>() as i32,
+        );
     }
 }
 
@@ -419,7 +480,9 @@ pub fn user_folders() -> Vec<PathBuf> {
     [FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads]
         .iter()
         // SAFETY: the returned string is freed by take_string.
-        .filter_map(|folder| take_string(unsafe { SHGetKnownFolderPath(folder, KF_FLAG_DEFAULT, None) }))
+        .filter_map(|folder| {
+            take_string(unsafe { SHGetKnownFolderPath(folder, KF_FLAG_DEFAULT, None) })
+        })
         .map(PathBuf::from)
         .collect()
 }
@@ -444,12 +507,29 @@ pub fn clipboard_text() -> Option<String> {
     }
 }
 
+pub fn is_own_window(window: WindowId) -> bool {
+    process_id(handle(window)) == std::process::id()
+}
+
+/// Moves this thread to the next or previous input language; `false` if there is only one.
+pub fn cycle_input_language(forward: bool) -> bool {
+    // SAFETY: no buffer is passed; the layout handles 1 and 0 mean next and previous.
+    unsafe {
+        let step = HKL(usize::from(forward) as *mut c_void);
+        GetKeyboardLayoutList(None) > 1 && ActivateKeyboardLayout(step, Default::default()).is_ok()
+    }
+}
+
 // ---- hotkeys, timers, menus, hooks ----
 
 /// `RegisterHotKey` only: no keyboard hook, so no input is ever intercepted.
 pub fn register_hotkey(id: i32, hotkey: Hotkey) -> bool {
     let mut modifiers = MOD_NOREPEAT;
-    for (on, flag) in [(hotkey.ctrl, MOD_CONTROL), (hotkey.alt, MOD_ALT), (hotkey.shift, MOD_SHIFT)] {
+    for (on, flag) in [
+        (hotkey.ctrl, MOD_CONTROL),
+        (hotkey.alt, MOD_ALT),
+        (hotkey.shift, MOD_SHIFT),
+    ] {
         if on {
             modifiers |= flag;
         }
@@ -492,7 +572,12 @@ impl Waker {
     pub fn wake(self) {
         // SAFETY: posting is thread safe, even to a destroyed window.
         unsafe {
-            let _ = PostMessageW(Some(HWND(self.0 as *mut c_void)), events::WM_WORKER, WPARAM(0), LPARAM(0));
+            let _ = PostMessageW(
+                Some(HWND(self.0 as *mut c_void)),
+                events::WM_WORKER,
+                WPARAM(0),
+                LPARAM(0),
+            );
         }
     }
 }
@@ -515,11 +600,20 @@ pub fn show_menu(owner: &Window, entries: &[MenuEntry], at: Point) -> Option<u32
     unsafe {
         let menu = CreatePopupMenu().ok()?;
         for entry in entries {
-            let mut flags = if entry.id == 0 { MF_SEPARATOR } else { MF_STRING };
+            let mut flags = if entry.id == 0 {
+                MF_SEPARATOR
+            } else {
+                MF_STRING
+            };
             if entry.checked {
                 flags |= MF_CHECKED;
             }
-            let _ = AppendMenuW(menu, flags, entry.id as usize, &HSTRING::from(entry.label.as_str()));
+            let _ = AppendMenuW(
+                menu,
+                flags,
+                entry.id as usize,
+                &HSTRING::from(entry.label.as_str()),
+            );
         }
         // Without this, Escape and outside clicks would not close the menu.
         let _ = SetForegroundWindow(owner.hwnd);
@@ -547,6 +641,8 @@ pub enum HookKind {
     Minimize,
     /// Only installed while the window list is on screen.
     WindowList,
+    /// Scoped to Explorer; only installed while the taskbar is kept hidden.
+    Taskbar,
 }
 
 unsafe extern "system" fn hook_callback(
@@ -574,6 +670,27 @@ unsafe extern "system" fn hook_callback(
     }
 }
 
+unsafe extern "system" fn taskbar_callback(
+    _: HWINEVENTHOOK,
+    _: u32,
+    hwnd: HWND,
+    object: i32,
+    child: i32,
+    _: u32,
+    _: u32,
+) {
+    if !hwnd.is_invalid()
+        && object == 0
+        && child == 0
+        && matches!(
+            class_name(hwnd).as_str(),
+            "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+        )
+    {
+        events::push(Event::TaskbarShown);
+    }
+}
+
 /// A menu must not float over a game that just took the foreground.
 fn close_menu_for_foreground(hwnd: HWND) {
     if MENU_OPEN.get() && covers_monitor(hwnd) == Some(true) && !is_shell_window(hwnd) {
@@ -594,17 +711,25 @@ impl Hook {
                 (EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE),
                 (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED),
             ],
+            HookKind::Taskbar => &[(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW)],
+        };
+        let (callback, process): (WINEVENTPROC, u32) = match kind {
+            HookKind::Taskbar => match crate::taskbar::primary_taskbar() {
+                Some(bar) => (Some(taskbar_callback), process_id(bar)),
+                None => return Self(Vec::new()),
+            },
+            _ => (Some(hook_callback), 0),
         };
         let hooks = ranges
             .iter()
-            // SAFETY: the callback is a static function; out-of-context events arrive on this thread.
+            // SAFETY: the callbacks are static functions; out-of-context events arrive on this thread.
             .map(|&(min, max)| unsafe {
                 SetWinEventHook(
                     min,
                     max,
                     None,
-                    Some(hook_callback),
-                    0,
+                    callback,
+                    process,
                     0,
                     WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
                 )
@@ -628,7 +753,7 @@ impl Drop for Hook {
 
 /// Registers `hwnd` as an app bar that reserves no space, only to receive
 /// `ABN_FULLSCREENAPP`: the signal the taskbar itself uses to get out of the way.
-pub(crate) fn register_app_bar(hwnd: HWND) {
+fn register_app_bar(hwnd: HWND) {
     let mut data = app_bar(hwnd);
     // SAFETY: `data` is a fully initialised local. Registering twice fails harmlessly.
     unsafe {

@@ -4,8 +4,11 @@
 use orb_core::system::InstalledApp;
 use windows::Win32::Foundation::SIZE;
 use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::Storage::EnhancedStorage::PKEY_Link_TargetParsingPath;
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+};
 use windows::Win32::UI::Shell::*;
 use windows_core::{HSTRING, Interface, PWSTR, w};
 
@@ -44,7 +47,9 @@ pub fn installed_apps() -> anyhow::Result<Vec<InstalledApp>> {
             let Some(item) = batch[0].take() else { break };
             let name = take_string(item.GetDisplayName(SIGDN_NORMALDISPLAY));
             let id = take_string(item.GetDisplayName(SIGDN_PARENTRELATIVEPARSING));
-            let (Some(name), Some(id)) = (name, id) else { continue };
+            let (Some(name), Some(id)) = (name, id) else {
+                continue;
+            };
             let target = item
                 .cast::<IShellItem2>()
                 .ok()
@@ -63,6 +68,46 @@ pub struct IconImage {
     pub bgra: Vec<u8>,
 }
 
+/// Decodes an encoded image such as PNG. Requires [`init_com`].
+pub fn decode_image(bytes: &[u8]) -> Option<IconImage> {
+    // SAFETY: `bytes` outlives the stream reading it; the pixel buffer has the size passed.
+    unsafe {
+        let factory: IWICImagingFactory =
+            CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let stream = factory.CreateStream().ok()?;
+        stream.InitializeFromMemory(bytes).ok()?;
+        let decoder = factory
+            .CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand)
+            .ok()?;
+        let frame = decoder.GetFrame(0).ok()?;
+        let converter = factory.CreateFormatConverter().ok()?;
+        converter
+            .Initialize(
+                &frame,
+                &GUID_WICPixelFormat32bppPBGRA,
+                WICBitmapDitherTypeNone,
+                None,
+                0.0,
+                WICBitmapPaletteTypeCustom,
+            )
+            .ok()?;
+        let (mut width, mut height) = (0, 0);
+        converter.GetSize(&mut width, &mut height).ok()?;
+        if width == 0 || height == 0 || width > 512 || height > 512 {
+            return None;
+        }
+        let mut bgra = vec![0u8; (width * height * 4) as usize];
+        converter
+            .CopyPixels(std::ptr::null(), width * 4, &mut bgra)
+            .ok()?;
+        Some(IconImage {
+            width,
+            height,
+            bgra,
+        })
+    }
+}
+
 /// `source` is a file path or a shell parsing name.
 pub fn load_icon(source: &str, pixels: i32) -> Option<IconImage> {
     // SAFETY: the bitmap is owned by us and deleted once; the buffer handed to GetDIBits
@@ -70,12 +115,25 @@ pub fn load_icon(source: &str, pixels: i32) -> Option<IconImage> {
     unsafe {
         let factory: IShellItemImageFactory =
             SHCreateItemFromParsingName(&HSTRING::from(source), None).ok()?;
-        let bitmap = factory.GetImage(SIZE { cx: pixels, cy: pixels }, SIIGBF_ICONONLY).ok()?;
+        let bitmap = factory
+            .GetImage(
+                SIZE {
+                    cx: pixels,
+                    cy: pixels,
+                },
+                SIIGBF_ICONONLY,
+            )
+            .ok()?;
         let mut info = BITMAP::default();
         let size = size_of::<BITMAP>() as i32;
         let read = GetObjectW(bitmap.into(), size, Some((&raw mut info).cast()));
         let mut image = None;
-        if read == size && info.bmWidth > 0 && info.bmHeight > 0 && info.bmWidth <= 512 && info.bmHeight <= 512 {
+        if read == size
+            && info.bmWidth > 0
+            && info.bmHeight > 0
+            && info.bmWidth <= 512
+            && info.bmHeight <= 512
+        {
             let (width, height) = (info.bmWidth as u32, info.bmHeight as u32);
             let mut header = BITMAPINFO {
                 bmiHeader: BITMAPINFOHEADER {
@@ -104,9 +162,16 @@ pub fn load_icon(source: &str, pixels: i32) -> Option<IconImage> {
             if lines != 0 {
                 // Some legacy icons come back without an alpha channel.
                 if bgra.as_chunks::<4>().0.iter().all(|p| p[3] == 0) {
-                    bgra.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p[3] = 255);
+                    bgra.as_chunks_mut::<4>()
+                        .0
+                        .iter_mut()
+                        .for_each(|p| p[3] = 255);
                 }
-                image = Some(IconImage { width, height, bgra });
+                image = Some(IconImage {
+                    width,
+                    height,
+                    bgra,
+                });
             }
         }
         let _ = DeleteObject(bitmap.into());

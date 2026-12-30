@@ -1,22 +1,37 @@
 use orb_core::search::{Action, Item, ItemKind, SystemCommand};
 
-/// The first few settings pages also appear under Quick Settings on the home view.
-pub fn quick_settings_count() -> usize {
-    6
-}
-
 pub fn windows_settings() -> Vec<Item> {
     const PAGES: [(&str, &str, char, &str); 21] = [
         ("Wi-Fi", "network-wifi", '\u{E701}', "wifi network internet"),
         ("Bluetooth", "bluetooth", '\u{E702}', "devices"),
-        ("Sound", "sound", '\u{E767}', "audio speaker microphone volume"),
+        (
+            "Sound",
+            "sound",
+            '\u{E767}',
+            "audio speaker microphone volume",
+        ),
         ("Display", "display", '\u{E7F4}', "screen resolution scale"),
         ("Night light", "nightlight", '\u{E708}', "blue light"),
-        ("Notifications", "notifications", '\u{EA8F}', "do not disturb focus"),
+        (
+            "Notifications",
+            "notifications",
+            '\u{EA8F}',
+            "do not disturb focus",
+        ),
         ("Power & battery", "powersleep", '\u{E83F}', "sleep energy"),
-        ("Personalization", "personalization", '\u{E771}', "theme wallpaper"),
+        (
+            "Personalization",
+            "personalization",
+            '\u{E771}',
+            "theme wallpaper",
+        ),
         ("Taskbar settings", "taskbar", '\u{E90E}', ""),
-        ("Installed apps", "appsfeatures", '\u{E71D}', "uninstall programs"),
+        (
+            "Installed apps",
+            "appsfeatures",
+            '\u{E71D}',
+            "uninstall programs",
+        ),
         ("Default apps", "defaultapps", '\u{E7AC}', ""),
         ("Windows Update", "windowsupdate", '\u{E895}', ""),
         ("Storage", "storagesense", '\u{EDA2}', "disk space"),
@@ -32,11 +47,19 @@ pub fn windows_settings() -> Vec<Item> {
     PAGES
         .iter()
         .map(|&(name, page, glyph, words)| {
-            let action = Action::Open { target: format!("ms-settings:{page}"), args: String::new() };
-            Item::new(format!("settings:{page}"), name, ItemKind::QuickSetting, action)
-                .subtitle("Windows Settings")
-                .glyph(glyph)
-                .keywords(words)
+            let action = Action::Open {
+                target: format!("ms-settings:{page}"),
+                args: String::new(),
+            };
+            Item::new(
+                format!("settings:{page}"),
+                name,
+                ItemKind::QuickSetting,
+                action,
+            )
+            .subtitle("Windows Settings")
+            .glyph(glyph)
+            .keywords(words)
         })
         .collect()
 }
@@ -45,14 +68,21 @@ pub fn windows_settings() -> Vec<Item> {
 pub fn system_commands() -> Vec<Item> {
     use SystemCommand::*;
     let system = |key: &str, title: &str, glyph, command, words: &str| {
-        let mut item = Item::new(format!("sys:{key}"), title, ItemKind::System, Action::System(command))
-            .glyph(glyph)
-            .keywords(words);
+        let mut item = Item::new(
+            format!("sys:{key}"),
+            title,
+            ItemKind::System,
+            Action::System(command),
+        )
+        .glyph(glyph)
+        .keywords(words);
         item.confirm = matches!(command, Restart | ShutDown | SignOut);
         item
     };
     let orb = |key: &str, title: &str, glyph, action, words: &str| {
-        Item::new(format!("orb:{key}"), title, ItemKind::System, action).glyph(glyph).keywords(words)
+        Item::new(format!("orb:{key}"), title, ItemKind::System, action)
+            .glyph(glyph)
+            .keywords(words)
     };
     vec![
         system("lock", "Lock", '\u{E72E}', Lock, ""),
@@ -66,10 +96,34 @@ pub fn system_commands() -> Vec<Item> {
         system("play", "Play / pause", '\u{E768}', PlayPause, "media music"),
         system("next", "Next track", '\u{E893}', NextTrack, "media music"),
         system("taskmgr", "Task Manager", '\u{E9D9}', TaskManager, ""),
-        system("explorer", "File Explorer", '\u{EC50}', Explorer, "files folder"),
+        system(
+            "explorer",
+            "File Explorer",
+            '\u{EC50}',
+            Explorer,
+            "files folder",
+        ),
         system("desktop", "Show desktop", '\u{E8FC}', ShowDesktop, ""),
-        orb("settings", "Orb settings", '\u{E713}', Action::OpenSettings, "preferences options cai dat"),
-        orb("toggle", "Show / hide orb", '\u{E7B3}', Action::ToggleOrb, ""),
-        orb("exit", "Exit Orb Taskbar", '\u{E8BB}', Action::Exit, "quit close"),
+        orb(
+            "settings",
+            "Orb settings",
+            '\u{E713}',
+            Action::OpenSettings,
+            "preferences options cai dat",
+        ),
+        orb(
+            "toggle",
+            "Show / hide orb",
+            '\u{E7B3}',
+            Action::ToggleOrb,
+            "",
+        ),
+        orb(
+            "exit",
+            "Exit Orb Taskbar",
+            '\u{E8BB}',
+            Action::Exit,
+            "quit close",
+        ),
     ]
 }

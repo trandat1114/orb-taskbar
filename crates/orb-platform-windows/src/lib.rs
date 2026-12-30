@@ -6,14 +6,25 @@
 
 mod compositor;
 mod events;
+mod quick;
 mod shell;
 mod status;
 mod system;
+mod taskbar;
+mod tray;
 mod window;
 
 pub use compositor::{Compositor, Surface, render_png};
 pub use events::{Event, Target, pump, run};
-pub use shell::{IconImage, init_com, installed_apps, load_icon};
-pub use status::{StatusWatch, VolumeWatch, read_status, toggle_mute};
+pub use quick::{
+    InputLanguage, PowerPlan, WifiNetwork, battery_minutes, input_languages, month_title,
+    power_plans, set_input_language, set_power_plan, today, wifi_connect, wifi_networks,
+};
+pub use shell::{IconImage, decode_image, init_com, installed_apps, load_icon};
+pub use status::{StatusWatch, VolumeWatch, change_volume, input_layout, read_status, toggle_mute};
 pub use system::*;
+pub use taskbar::{
+    hide_taskbar, restore_taskbar, taskbar_autohides, taskbar_visible, wait_for_exit,
+};
+pub use tray::{TrayApp, TrayIcon, tray_apps};
 pub use window::{Window, WindowKind, signal_existing_instance, single_instance};

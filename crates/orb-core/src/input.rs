@@ -18,7 +18,12 @@ pub struct ClickDrag {
 
 impl ClickDrag {
     pub fn down(&mut self, point: Point, threshold: i32) {
-        *self = Self { origin: point, threshold: threshold.max(1), pressed: true, dragging: false };
+        *self = Self {
+            origin: point,
+            threshold: threshold.max(1),
+            pressed: true,
+            dragging: false,
+        };
     }
 
     pub fn is_pressed(&self) -> bool {
@@ -74,6 +79,8 @@ pub enum Key {
     Backspace,
     Delete,
     Menu,
+    Tab,
+    BackTab,
     SelectAll,
     Paste,
 }
@@ -136,7 +143,12 @@ impl Hotkey {
         let reserved = (alt && matches!(vk, 0x09 | 0x1B | 0x73))
             || (ctrl && vk == 0x1B)
             || (ctrl && alt && vk == 0x2E);
-        (!reserved).then_some(Self { ctrl, alt, shift, vk })
+        (!reserved).then_some(Self {
+            ctrl,
+            alt,
+            shift,
+            vk,
+        })
     }
 }
 
@@ -170,7 +182,16 @@ mod tests {
 
     #[test]
     fn rejects_windows_and_system_shortcuts() {
-        for text in ["Win+1", "Win+Shift+1", "Ctrl+Win+2", "Alt+Tab", "Ctrl+Esc", "Shift+A", "A", ""] {
+        for text in [
+            "Win+1",
+            "Win+Shift+1",
+            "Ctrl+Win+2",
+            "Alt+Tab",
+            "Ctrl+Esc",
+            "Shift+A",
+            "A",
+            "",
+        ] {
             assert!(Hotkey::parse(text).is_none(), "{text}");
         }
     }

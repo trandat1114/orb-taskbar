@@ -6,15 +6,18 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use orb_core::geometry::{Point, Rect};
 use orb_core::input::{ClickDrag, Hotkey, PressResult};
 use orb_core::layout::{PositionBook, clamp_to_desktop, snap};
-use orb_core::system::{Monitor, WindowId};
 use orb_core::state::{OrbState, StateMachine, Trigger};
+use orb_core::system::{Monitor, WindowId};
 use orb_game_guard::Guard;
 use orb_launcher::{Recent, RecentList};
-use orb_platform_windows::{self as platform, Event, Hook, HookKind, MenuEntry, Target, Window, WindowKind};
+use orb_platform_windows::{
+    self as platform, Event, Hook, HookKind, MenuEntry, Target, Window, WindowKind,
+};
 use orb_settings::{Animation, Settings};
 
 use crate::graphics::Graphics;
 use crate::panel::PanelHost;
+use crate::taskbar;
 use crate::worker::{Done, Worker};
 
 pub mod timer {
@@ -26,7 +29,7 @@ pub mod timer {
 }
 
 const SEARCH_HOTKEY_ID: i32 = 1;
-const FIRST_PINNED_ID: i32 = 2;
+const FIRST_APP_ID: i32 = 2;
 
 pub struct Controller {
     pub(crate) data: PathBuf,
@@ -47,12 +50,20 @@ pub struct Controller {
     grab: (f32, f32),
     drag_monitors: Vec<Monitor>,
     pub(crate) last_app_window: Option<WindowId>,
+    /// What had the keyboard when the panel opened.
+    pub(crate) return_to: Option<WindowId>,
+    /// The input language was switched inside the panel.
+    pub(crate) language_in_panel: bool,
     hotkeys: Vec<i32>,
     pub(crate) hotkey_problem: Option<String>,
     _hooks: Vec<Hook>,
     _fullscreen_watch: Option<platform::FullscreenWatch>,
     _status_watch: platform::StatusWatch,
     user_hidden: bool,
+    /// Present exactly while the user has hidden the orb.
+    tray: Option<platform::TrayIcon>,
+    taskbar_watch: Option<Hook>,
+    taskbar_guarded: bool,
     pub(crate) quit: bool,
 }
 
@@ -67,7 +78,10 @@ impl Controller {
         let settings_path = data.join("settings.json");
         let settings = if safe_mode {
             // Safe defaults for this run; the user's file is left untouched.
-            Settings { animation: Animation::Static, ..Settings::default() }
+            Settings {
+                animation: Animation::Static,
+                ..Settings::default()
+            }
         } else {
             orb_settings::load::<Settings>(&settings_path).normalized()
         };
@@ -90,12 +104,17 @@ impl Controller {
             grab: (0.0, 0.0),
             drag_monitors: Vec::new(),
             last_app_window: None,
+            return_to: None,
+            language_in_panel: false,
             hotkeys: Vec::new(),
             hotkey_problem: None,
             _hooks: Vec::new(),
             _fullscreen_watch: None,
             _status_watch: platform::StatusWatch::new(),
             user_hidden: false,
+            tray: None,
+            taskbar_watch: None,
+            taskbar_guarded: false,
             quit: false,
         })
     }
@@ -105,11 +124,15 @@ impl Controller {
         self.place_orb();
         self.orb.show();
         // All that listens while collapsed; each one is event driven.
-        self._hooks = vec![Hook::new(HookKind::Foreground), Hook::new(HookKind::Minimize)];
+        self._hooks = vec![
+            Hook::new(HookKind::Foreground),
+            Hook::new(HookKind::Minimize),
+        ];
         self._fullscreen_watch = Some(platform::FullscreenWatch::new(&self._controller_window));
         if let Some(window) = platform::foreground() {
             self.on_foreground(window);
         }
+        self.apply_taskbar();
         self.request_app_index();
         if self.keep_open {
             self.open_search();
@@ -118,6 +141,9 @@ impl Controller {
     }
 
     pub fn shutdown(&mut self) {
+        self.taskbar_watch = None;
+        self.tray = None;
+        taskbar::restore(&self.data);
         self.unregister_hotkeys();
         self.save("recent.json", &self.recent);
     }
@@ -136,17 +162,31 @@ impl Controller {
         self.hotkeys.len()
     }
 
+    pub fn has_tray_icon(&self) -> bool {
+        self.tray.is_some()
+    }
+
     /// Returns `false` to leave the message loop.
     pub fn handle(&mut self, event: Event) -> bool {
         match event {
-            Event::PointerDown { target: Target::Orb, screen, .. } => {
+            Event::PointerDown {
+                target: Target::Orb,
+                screen,
+                ..
+            } => {
                 self.orb.capture_mouse();
                 self.orb_press(screen);
             }
             Event::PointerMove { screen, .. } => self.orb_move(screen),
-            Event::PointerUp { target: Target::Orb, .. } => self.orb_release(),
+            Event::PointerUp {
+                target: Target::Orb,
+                ..
+            } => self.orb_release(),
             Event::CaptureLost => self.capture_lost(),
-            Event::RightUp { target: Target::Orb, .. } => self.orb_menu(),
+            Event::RightUp {
+                target: Target::Orb,
+                ..
+            } => self.orb_menu(),
             Event::PointerDown { .. } => {}
             Event::PointerUp { local, .. } => self.panel_click(local),
             Event::RightUp { local, .. } => self.panel_context(local),
@@ -155,7 +195,12 @@ impl Controller {
             Event::Char(c) => self.panel_char(c),
             // A queued deactivation is stale if the panel has been focused again since.
             Event::PanelDeactivated => {
-                if !self.panel.window.as_ref().is_some_and(Window::is_foreground) {
+                if !self
+                    .panel
+                    .window
+                    .as_ref()
+                    .is_some_and(Window::is_foreground)
+                {
                     self.dismiss();
                 }
             }
@@ -163,11 +208,15 @@ impl Controller {
             Event::DpiChanged => {
                 if self.state() == OrbState::Dragging {
                     let size = (self.settings.diameter as f32 * self.orb.scale()).round() as i32;
-                    self.set_orb_rect(Rect { w: size, h: size, ..self.orb.rect() });
+                    self.set_orb_rect(Rect {
+                        w: size,
+                        h: size,
+                        ..self.orb.rect()
+                    });
                 }
             }
-            Event::Hotkey(SEARCH_HOTKEY_ID) => self.open_search(),
-            Event::Hotkey(id) => self.activate_pinned((id - FIRST_PINNED_ID) as usize),
+            Event::Hotkey(SEARCH_HOTKEY_ID) => self.toggle_search(),
+            Event::Hotkey(id) => self.activate_numbered((id - FIRST_APP_ID) as usize),
             Event::Foreground(window) => self.on_foreground(window),
             Event::FullscreenChanged => platform::set_timer(timer::GAME_DEBOUNCE, 250),
             Event::MinimizeChanged => self.evaluate_game(),
@@ -182,8 +231,24 @@ impl Controller {
                 self.place_orb();
             }
             Event::StatusChanged => self.refresh_status(),
+            Event::InputLanguageChanged => {
+                self.language_in_panel = true;
+                self.refresh_status();
+            }
             Event::Worker => self.on_worker(),
-            Event::ShowRequested => self.show_orb(),
+            Event::ShowRequested | Event::TrayActivate => self.show_orb(),
+            Event::TrayMenu(at) => self.tray_menu(at),
+            Event::WorkAreaChanged => {
+                if self.state() != OrbState::Dragging {
+                    self.place_orb();
+                }
+            }
+            Event::TaskbarShown => {
+                if self.settings.hide_taskbar {
+                    platform::hide_taskbar();
+                }
+            }
+            Event::ShellRestarted => self.on_shell_restarted(),
             Event::Quit => self.quit = true,
         }
         !self.quit
@@ -214,7 +279,10 @@ impl Controller {
             platform::stop_timer(timer::CLOCK);
             return;
         }
-        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis();
         platform::set_timer(timer::CLOCK, 60_050 - (now % 60_000) as u32);
     }
 
@@ -252,7 +320,9 @@ impl Controller {
     // ---- state ----
 
     pub fn fire(&mut self, trigger: Trigger) {
-        let Some((from, to)) = self.machine.fire(trigger) else { return };
+        let Some((from, to)) = self.machine.fire(trigger) else {
+            return;
+        };
         if from.is_open() && !to.is_open() {
             self.close_panel();
         }
@@ -281,13 +351,42 @@ impl Controller {
         if was_open {
             self.focus_search();
         } else if self.state().is_open() {
-            tracing::info!(milliseconds = started.elapsed().as_secs_f64() * 1000.0, "panel opened");
+            tracing::info!(
+                milliseconds = started.elapsed().as_secs_f64() * 1000.0,
+                "panel opened"
+            );
         }
     }
 
     pub fn dismiss(&mut self) {
         if !self.keep_open {
             self.fire(Trigger::Dismiss);
+        }
+    }
+
+    /// Closes the panel at the user's request and hands the keyboard back.
+    pub(crate) fn cancel(&mut self) {
+        if self
+            .panel
+            .window
+            .as_ref()
+            .is_some_and(Window::is_foreground)
+            && let Some(window) = self.return_to
+        {
+            platform::activate(window);
+        }
+        self.dismiss();
+    }
+
+    /// The shortcut opens search; pressed again it puts everything away, the orb included
+    /// unless it stands in for the taskbar.
+    fn toggle_search(&mut self) {
+        if self.state().is_open() {
+            self.cancel();
+            self.set_orb_hidden(!self.settings.hide_taskbar);
+        } else if self.state() != OrbState::GamingHidden {
+            self.show_orb();
+            self.open_search();
         }
     }
 
@@ -311,7 +410,8 @@ impl Controller {
     }
 
     pub fn orb_press(&mut self, screen: Point) {
-        self.press.down(screen, platform::drag_threshold(self.orb.scale()));
+        self.press
+            .down(screen, platform::drag_threshold(self.orb.scale()));
         self.pulse(true);
     }
 
@@ -336,6 +436,7 @@ impl Controller {
             self.pulse(false);
         }
         match result {
+            PressResult::Click if self.state().is_open() => self.cancel(),
             PressResult::Click => self.fire(Trigger::Click),
             PressResult::DragEnd => self.end_drag(),
             PressResult::None => {}
@@ -359,7 +460,10 @@ impl Controller {
         self.drag_monitors = platform::monitors();
         let rect = self.orb.rect();
         // A fraction of the size survives a DPI change between monitors.
-        self.grab = ((origin.x - rect.x) as f32 / rect.w as f32, (origin.y - rect.y) as f32 / rect.h as f32);
+        self.grab = (
+            (origin.x - rect.x) as f32 / rect.w as f32,
+            (origin.y - rect.y) as f32 / rect.h as f32,
+        );
     }
 
     fn drag_to(&mut self, cursor: Point) {
@@ -384,7 +488,12 @@ impl Controller {
         let rect = clamp_to_desktop(self.orb.rect(), &monitors);
         if let Some(monitor) = Monitor::nearest(&monitors, rect.center()) {
             let size = (self.settings.diameter as f32 * monitor.scale).round() as i32;
-            let sized = Rect { w: size, h: size, ..rect }.clamp_into(monitor.work);
+            let sized = Rect {
+                w: size,
+                h: size,
+                ..rect
+            }
+            .clamp_into(monitor.work);
             let snapped = snap(
                 sized,
                 monitor.work,
@@ -409,7 +518,9 @@ impl Controller {
 
     pub fn place_orb(&mut self) {
         let monitors = platform::monitors();
-        let Some(monitor) = self.book.choose(&monitors) else { return };
+        let Some(monitor) = self.book.choose(&monitors) else {
+            return;
+        };
         let rect = self.book.resolve(monitor, self.settings.diameter);
         self.set_orb_rect(rect);
     }
@@ -418,7 +529,9 @@ impl Controller {
         let monitors = platform::monitors();
         let current = platform::window_monitor_id(&self.orb);
         let index = monitors.iter().position(|m| m.id == current).unwrap_or(0);
-        let Some(next) = monitors.get((index + 1) % monitors.len().max(1)) else { return };
+        let Some(next) = monitors.get((index + 1) % monitors.len().max(1)) else {
+            return;
+        };
         let rect = self.book.resolve(next, self.settings.diameter); // its own saved spot
         self.book.record(next, rect);
         self.save("position.json", &self.book);
@@ -437,6 +550,42 @@ impl Controller {
         if self.state() != OrbState::GamingHidden {
             self.register_hotkeys();
         }
+        self.apply_taskbar();
+    }
+
+    // ---- taskbar ----
+
+    fn apply_taskbar(&mut self) {
+        if !self.settings.hide_taskbar {
+            self.taskbar_watch = None;
+            taskbar::restore(&self.data);
+            return;
+        }
+        // Never hide what could not be put back.
+        if let Err(error) =
+            orb_recovery::remember_taskbar(&self.data, platform::taskbar_autohides())
+        {
+            tracing::warn!(%error, "taskbar left visible");
+            return;
+        }
+        if !self.taskbar_guarded {
+            match taskbar::start_guard(&self.data) {
+                Ok(()) => self.taskbar_guarded = true,
+                Err(error) => tracing::warn!(%error, "no taskbar guard"),
+            }
+        }
+        self.show_orb();
+        platform::hide_taskbar();
+        self.taskbar_watch = Some(Hook::new(HookKind::Taskbar));
+    }
+
+    fn on_shell_restarted(&mut self) {
+        self._fullscreen_watch = None;
+        self._fullscreen_watch = Some(platform::FullscreenWatch::new(&self._controller_window));
+        if self.user_hidden {
+            self.set_orb_hidden(true);
+        }
+        self.apply_taskbar();
     }
 
     pub(crate) fn store_settings(&mut self) {
@@ -465,20 +614,23 @@ impl Controller {
             if platform::register_hotkey(SEARCH_HOTKEY_ID, search) {
                 self.hotkeys.push(SEARCH_HOTKEY_ID);
             } else {
-                let problem = format!("{} is already used by another program.", self.settings.search_hotkey);
+                let problem = format!(
+                    "{} is already used by another program.",
+                    self.settings.search_hotkey
+                );
                 tracing::warn!("{problem}");
                 self.hotkey_problem = Some(problem);
             }
         }
-        if !self.settings.pinned_hotkeys {
+        if !self.settings.app_hotkeys {
             return;
         }
         for number in 1..=9 {
-            let id = FIRST_PINNED_ID + number - 1;
-            let gesture = format!("{}+{number}", self.settings.pinned_modifiers);
+            let id = FIRST_APP_ID + number - 1;
+            let gesture = format!("{}+{number}", self.settings.app_modifiers);
             match Hotkey::parse(&gesture) {
                 Some(hotkey) if platform::register_hotkey(id, hotkey) => self.hotkeys.push(id),
-                _ => tracing::warn!("pinned shortcut {gesture} is unavailable"),
+                _ => tracing::warn!("app shortcut {gesture} is unavailable"),
             }
         }
     }
@@ -497,10 +649,13 @@ impl Controller {
         if self.state() == OrbState::GamingHidden {
             return;
         }
-        let Some(snapshot) = platform::describe_window(window) else { return };
+        let Some(snapshot) = platform::describe_window(window) else {
+            return;
+        };
         self.last_app_window = Some(window);
         let (key, name, target) = self.panel.identifier.identify(&snapshot);
         if !target.is_empty() {
+            self.panel.remember(&key);
             self.recent.touch(Recent { key, name, target });
         }
     }
@@ -510,7 +665,9 @@ impl Controller {
         let orb_monitor = platform::window_monitor_id(&self.orb);
         let update = self.guard.update(
             &self.settings,
-            foreground.as_ref().map(|(w, (facts, monitor))| (*w, facts, monitor.as_str())),
+            foreground
+                .as_ref()
+                .map(|(w, (facts, monitor))| (*w, facts, monitor.as_str())),
             &orb_monitor,
             platform::still_fullscreen,
         );
@@ -525,28 +682,68 @@ impl Controller {
     }
 
     pub fn on_game(&mut self, hide: bool) {
-        self.fire(if hide { Trigger::GameEntered } else { Trigger::GameExited });
+        self.fire(if hide {
+            Trigger::GameEntered
+        } else {
+            Trigger::GameExited
+        });
     }
 
     // ---- menu and visibility ----
 
     pub(crate) fn toggle_orb(&mut self) {
-        self.user_hidden = !self.user_hidden;
+        // With the taskbar gone the orb is the only way in, so it stays.
+        self.set_orb_hidden(!self.user_hidden && !self.settings.hide_taskbar);
+    }
+
+    fn show_orb(&mut self) {
         if self.user_hidden {
+            self.set_orb_hidden(false);
+        }
+    }
+
+    fn set_orb_hidden(&mut self, hidden: bool) {
+        self.user_hidden = hidden;
+        self.tray = None;
+        if hidden {
             self.orb.hide();
+            self.tray = platform::TrayIcon::new(&self._controller_window, "Orb Taskbar");
         } else if self.state() != OrbState::GamingHidden {
             self.orb.show();
         }
     }
 
-    fn show_orb(&mut self) {
-        if self.user_hidden {
-            self.toggle_orb();
+    fn tray_menu(&mut self, at: Point) {
+        if self.state() == OrbState::GamingHidden {
+            return;
+        }
+        let entry = |id, label: &str| MenuEntry {
+            id,
+            label: label.into(),
+            checked: false,
+        };
+        let entries = [
+            entry(1, "Show orb"),
+            entry(2, "Search"),
+            entry(3, "Settings…"),
+            MenuEntry::default(),
+            entry(4, "Exit"),
+        ];
+        match platform::show_menu(&self._controller_window, &entries, at) {
+            Some(1) => self.show_orb(),
+            Some(2) => self.open_search(),
+            Some(3) => self.open_settings(),
+            Some(4) => self.quit = true,
+            _ => {}
         }
     }
 
     fn orb_menu(&mut self) {
-        let entry = |id, label: &str, checked| MenuEntry { id, label: label.into(), checked };
+        let entry = |id, label: &str, checked| MenuEntry {
+            id,
+            label: label.into(),
+            checked,
+        };
         let separator = MenuEntry::default;
         let mut entries = vec![entry(1, "Search", false), separator()];
         if platform::monitors().len() > 1 {
@@ -558,9 +755,11 @@ impl Controller {
             entry(5, "Reduced motion", self.settings.reduced_motion),
             separator(),
             entry(6, "Settings…", false),
-            entry(7, "Hide orb", false),
             entry(8, "Exit", false),
         ]);
+        if !self.settings.hide_taskbar {
+            entries.insert(entries.len() - 1, entry(7, "Hide orb", false));
+        }
         match platform::show_menu(&self.orb, &entries, platform::cursor()) {
             Some(1) => self.open_search(),
             Some(2) => self.move_to_next_monitor(),

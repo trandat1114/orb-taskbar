@@ -3,7 +3,7 @@
 mod fields;
 mod store;
 
-pub use fields::{FIELDS, adjust, value};
+pub use fields::{FIELDS, FieldKind, adjust, kind, value};
 pub use store::{StoreError, load, save};
 
 use orb_core::input::Hotkey;
@@ -72,9 +72,12 @@ pub struct Settings {
     pub game_processes: Vec<String>,
     pub ignored_processes: Vec<String>,
     pub search_hotkey: String,
-    pub pinned_hotkeys: bool,
-    pub pinned_modifiers: String,
+    /// Numbers the apps in the panel and opens them with `app_modifiers`+number.
+    pub app_hotkeys: bool,
+    pub app_modifiers: String,
     pub file_search: bool,
+    /// While on, the orb cannot be hidden: it is the only way in.
+    pub hide_taskbar: bool,
     pub pinned: Vec<PinnedApp>,
     pub commands: Vec<CustomCommand>,
 }
@@ -97,9 +100,10 @@ impl Default for Settings {
             game_processes: Vec::new(),
             ignored_processes: Vec::new(),
             search_hotkey: DEFAULT_HOTKEY.into(),
-            pinned_hotkeys: false,
-            pinned_modifiers: "Ctrl+Alt".into(),
+            app_hotkeys: true,
+            app_modifiers: "Ctrl+Alt".into(),
             file_search: false,
+            hide_taskbar: false,
             pinned: Vec::new(),
             commands: Vec::new(),
         }
@@ -111,14 +115,17 @@ impl Settings {
     pub fn normalized(mut self) -> Self {
         let defaults = Self::default();
         self.diameter = self.diameter.clamp(32, 80);
-        self.opacity =
-            if self.opacity.is_finite() { self.opacity.clamp(0.2, 1.0) } else { defaults.opacity };
+        self.opacity = if self.opacity.is_finite() {
+            self.opacity.clamp(0.2, 1.0)
+        } else {
+            defaults.opacity
+        };
         self.snap_distance = self.snap_distance.clamp(4, 100);
         if Hotkey::parse(&self.search_hotkey).is_none() {
             self.search_hotkey = defaults.search_hotkey;
         }
-        if Hotkey::parse(&format!("{}+1", self.pinned_modifiers)).is_none() {
-            self.pinned_modifiers = defaults.pinned_modifiers;
+        if Hotkey::parse(&format!("{}+1", self.app_modifiers)).is_none() {
+            self.app_modifiers = defaults.app_modifiers;
         }
         self
     }
@@ -135,7 +142,9 @@ mod tests {
         assert_eq!(s.animation, Animation::Subtle);
         assert_eq!(s.search_hotkey, "Ctrl+Alt+Space");
         assert_eq!(s.gaming, Gaming::HideCompletely);
-        assert!(!s.snap_edges && !s.snap_corners && !s.pinned_hotkeys && !s.file_search);
+        assert!(!s.snap_edges && !s.snap_corners && !s.file_search);
+        assert!(s.app_hotkeys);
+        assert!(!s.hide_taskbar);
     }
 
     #[test]

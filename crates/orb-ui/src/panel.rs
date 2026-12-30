@@ -1,7 +1,9 @@
 use orb_core::input::Key;
-use orb_core::search::{Item, ItemKind};
+use orb_core::search::{Action, Item, ItemKind};
 use orb_core::system::SystemStatus;
 
+use crate::calendar::{self, Calendar};
+use crate::nav::{self, Control, Tab};
 use crate::status::{self, StatusTarget};
 use crate::view;
 
@@ -9,6 +11,20 @@ use crate::view;
 pub struct Row {
     pub section: &'static str,
     pub item: Item,
+    pub control: Control,
+    /// The key that opens this app from anywhere, together with the modifiers.
+    pub number: Option<u8>,
+}
+
+impl Row {
+    pub fn new(section: &'static str, item: Item) -> Self {
+        Self {
+            section,
+            item,
+            control: Control::None,
+            number: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -17,7 +33,8 @@ pub enum Mode {
     Browse,
     /// Listing the windows of one application.
     Windows(String),
-    Settings,
+    /// The controls behind one of the header's chips.
+    Status(StatusTarget),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,9 +43,12 @@ pub enum Command {
     Invoke(usize),
     Menu(usize),
     Drill(String),
-    Back,
     Dismiss,
+    /// Switch the rail to another view.
+    Show(Tab),
     Adjust(usize, i32),
+    /// Show an earlier or later month.
+    Month(i32),
     Paste,
     Redraw,
 }
@@ -44,7 +64,9 @@ pub struct Panel {
     pub(crate) all_selected: bool,
     pub(crate) confirming: Option<usize>,
     pub mode: Mode,
+    pub(crate) tab: Tab,
     pub status: SystemStatus,
+    pub calendar: Calendar,
 }
 
 impl Panel {
@@ -60,9 +82,44 @@ impl Panel {
         self.selected
     }
 
+    pub fn tab(&self) -> Tab {
+        self.tab
+    }
+
+    /// Leaves any search or window list for the view behind `tab`.
+    pub fn show(&mut self, tab: Tab) {
+        self.tab = tab;
+        self.mode = Mode::Browse;
+        self.clear_query();
+    }
+
+    /// Opens the controls of a header chip; Escape or the same chip closes them.
+    pub fn show_status(&mut self, target: StatusTarget) {
+        self.mode = Mode::Status(target);
+        self.clear_query();
+    }
+
+    fn in_calendar(&self) -> bool {
+        self.mode == Mode::Status(StatusTarget::Clock)
+    }
+
+    /// Left and Right change the selected row's control instead of moving the caret.
+    fn adjusts(&self) -> bool {
+        let control = self.rows.get(self.selected).map(|r| r.control);
+        self.in_settings() || (self.query.is_empty() && control.is_some_and(|c| c != Control::None))
+    }
+
+    /// Whether the rows on screen are the editable options.
+    pub fn in_settings(&self) -> bool {
+        self.tab == Tab::Settings && self.mode == Mode::Browse && self.query.trim().is_empty()
+    }
+
     pub fn reset(&mut self) {
         let status = std::mem::take(&mut self.status);
-        *self = Self { status, ..Self::default() };
+        *self = Self {
+            status,
+            ..Self::default()
+        };
     }
 
     pub fn clear_query(&mut self) {
@@ -71,16 +128,26 @@ impl Panel {
         self.all_selected = false;
     }
 
-    /// `keep` preserves the selected item across a live refresh.
+    /// `keep` marks a live refresh: selection, armed command and scroll position survive it.
     pub fn set_rows(&mut self, rows: Vec<Row>, keep: bool) {
-        let previous = keep.then(|| self.rows.get(self.selected).map(|r| r.item.key.clone())).flatten();
+        let key = |index: usize| self.rows.get(index).map(|r| r.item.key.clone());
+        let selected = keep.then(|| key(self.selected)).flatten();
+        let armed = keep.then(|| self.confirming.and_then(key)).flatten();
         self.rows = rows;
-        self.confirming = None;
-        self.selected = previous.and_then(|k| self.rows.iter().position(|r| r.item.key == k)).unwrap_or(0);
-        if !keep {
-            self.scroll = 0.0;
-        }
-        self.reveal();
+        let find =
+            |key: Option<String>| key.and_then(|k| self.rows.iter().position(|r| r.item.key == k));
+        self.selected = find(selected).unwrap_or(0);
+        self.confirming = find(armed);
+        // A refresh must not move what the user has scrolled to.
+        self.scroll = if keep {
+            self.scroll.min(self.max_scroll())
+        } else {
+            0.0
+        };
+    }
+
+    fn max_scroll(&self) -> f32 {
+        (view::content_height(&self.rows) - view::list().h).max(0.0)
     }
 
     pub fn select_all(&mut self) {
@@ -93,7 +160,11 @@ impl Panel {
             return;
         }
         let next = self.selected as isize + delta;
-        self.selected = if wrap { next.rem_euclid(count) } else { next.clamp(0, count - 1) } as usize;
+        self.selected = if wrap {
+            next.rem_euclid(count)
+        } else {
+            next.clamp(0, count - 1)
+        } as usize;
         self.confirming = None;
         self.reveal();
     }
@@ -105,7 +176,8 @@ impl Panel {
             self.scroll = 0.0;
             return;
         };
-        let header = self.selected == 0 || self.rows[self.selected - 1].section != self.rows[self.selected].section;
+        let header = self.selected == 0
+            || self.rows[self.selected - 1].section != self.rows[self.selected].section;
         let start = if header { top - view::HEADER } else { top };
         if start < self.scroll {
             self.scroll = start;
@@ -115,15 +187,20 @@ impl Panel {
     }
 
     pub fn wheel(&mut self, notches: f32) {
-        let max = (view::content_height(&self.rows) - view::list().h).max(0.0);
-        self.scroll = (self.scroll - notches * view::ROW).clamp(0.0, max);
+        self.scroll = (self.scroll - notches * view::ROW).clamp(0.0, self.max_scroll());
     }
 
     /// Panel coordinates of a point inside row `index`, for anchoring its menu.
     pub fn anchor(&self, index: usize) -> (f32, f32) {
         let list = view::list();
-        let top = view::row_tops(&self.rows).get(index).copied().unwrap_or(0.0);
-        (list.x + 48.0, (list.y + top - self.scroll + view::ROW).clamp(list.y, list.y + list.h))
+        let top = view::row_tops(&self.rows)
+            .get(index)
+            .copied()
+            .unwrap_or(0.0);
+        (
+            list.x + 48.0,
+            (list.y + top - self.scroll + view::ROW).clamp(list.y, list.y + list.h),
+        )
     }
 
     pub fn status_at(&self, x: f32, y: f32) -> Option<StatusTarget> {
@@ -136,21 +213,50 @@ impl Panel {
             return None;
         }
         let y = y - list.y + self.scroll;
-        view::row_tops(&self.rows).iter().position(|&top| y >= top && y < top + view::ROW)
+        view::row_tops(&self.rows)
+            .iter()
+            .position(|&top| y >= top && y < top + view::ROW)
     }
 
     /// Selecting a dangerous command once only arms it.
     pub fn invoke(&mut self, index: usize) -> Command {
-        let Some(row) = self.rows.get(index) else { return Command::Redraw };
+        let Some(row) = self.rows.get(index) else {
+            return Command::Redraw;
+        };
         self.selected = index;
         if row.item.confirm && self.confirming != Some(index) {
             self.confirming = Some(index);
             return Command::Redraw;
         }
-        match self.mode {
-            Mode::Settings if row.section == "Settings" => Command::Adjust(index, 1),
+        match row.item.action {
+            Action::Setting(_) | Action::Volume => Command::Adjust(index, 1),
             _ => Command::Invoke(index),
         }
+    }
+
+    /// A click on the rail, a row or a control inside a row.
+    pub fn click(&mut self, x: f32, y: f32) -> Option<Command> {
+        if let Some(tab) = nav::hit(x, y) {
+            return Some(Command::Show(tab));
+        }
+        if self.in_calendar() {
+            return calendar::hit(x, y).map(Command::Month);
+        }
+        let index = self.row_at(x, y)?;
+        if self.rows[index].control != Control::Stepper {
+            return Some(self.invoke(index));
+        }
+        // Only the buttons change a number; the rest of the row just selects it.
+        let list = view::list();
+        let (minus, plus) = nav::stepper(list.y + view::row_tops(&self.rows)[index] - self.scroll);
+        self.selected = index;
+        Some(if minus.contains(x, y) {
+            Command::Adjust(index, -1)
+        } else if plus.contains(x, y) {
+            Command::Adjust(index, 1)
+        } else {
+            Command::Redraw
+        })
     }
 
     pub fn character(&mut self, c: char) -> Option<Command> {
@@ -174,18 +280,28 @@ impl Panel {
     }
 
     fn previous(&self) -> usize {
-        self.query[..self.caret].char_indices().next_back().map_or(0, |(i, _)| i)
+        self.query[..self.caret]
+            .char_indices()
+            .next_back()
+            .map_or(0, |(i, _)| i)
     }
 
     fn next(&self) -> usize {
-        self.query[self.caret..].chars().next().map_or(self.caret, |c| self.caret + c.len_utf8())
+        self.query[self.caret..]
+            .chars()
+            .next()
+            .map_or(self.caret, |c| self.caret + c.len_utf8())
     }
 
     pub fn key(&mut self, key: Key) -> Option<Command> {
         let count = self.rows.len();
         Some(match key {
-            Key::Escape if self.mode != Mode::Browse => Command::Back,
+            Key::Escape if self.mode != Mode::Browse || self.tab != Tab::Apps => {
+                Command::Show(Tab::Apps)
+            }
             Key::Escape => Command::Dismiss,
+            Key::Tab => Command::Show(self.tab.step(1)),
+            Key::BackTab => Command::Show(self.tab.step(-1)),
             Key::Up => {
                 self.select(-1, true);
                 Command::Redraw
@@ -195,18 +311,20 @@ impl Panel {
                 Command::Redraw
             }
             Key::PageUp => {
-                self.select(-8, false);
+                self.select(-5, false);
                 Command::Redraw
             }
             Key::PageDown => {
-                self.select(8, false);
+                self.select(5, false);
                 Command::Redraw
             }
             Key::Enter if count > 0 => self.invoke(self.selected),
             Key::Menu if count > 0 => Command::Menu(self.selected),
-            Key::Left if self.mode == Mode::Settings => Command::Adjust(self.selected, -1),
-            Key::Right if self.mode == Mode::Settings => Command::Adjust(self.selected, 1),
-            Key::Left if self.query.is_empty() => Command::Back,
+            Key::Left if self.in_calendar() => Command::Month(-1),
+            Key::Right if self.in_calendar() => Command::Month(1),
+            Key::Left if self.adjusts() => Command::Adjust(self.selected, -1),
+            Key::Right if self.adjusts() => Command::Adjust(self.selected, 1),
+            Key::Left if self.query.is_empty() => Command::Show(Tab::Apps),
             Key::Right if self.caret == self.query.len() => {
                 let item = &self.rows.get(self.selected)?.item;
                 if item.windows < 2 || item.kind == ItemKind::Window {
@@ -261,17 +379,19 @@ impl Panel {
 
 #[cfg(test)]
 mod tests {
-    use orb_core::search::Action;
 
     use super::*;
 
     fn row(key: &str, section: &'static str) -> Row {
-        Row { section, item: Item::new(key, key, ItemKind::System, Action::Exit) }
+        Row::new(section, Item::new(key, key, ItemKind::System, Action::Exit))
     }
 
     fn panel(n: usize) -> Panel {
         let mut p = Panel::default();
-        p.set_rows((0..n).map(|i| row(&format!("app:{i}"), "S")).collect(), false);
+        p.set_rows(
+            (0..n).map(|i| row(&format!("app:{i}"), "S")).collect(),
+            false,
+        );
         p
     }
 
@@ -298,10 +418,25 @@ mod tests {
     }
 
     #[test]
+    fn a_live_refresh_keeps_the_scroll_position() {
+        let mut p = panel(30);
+        p.wheel(-5.0);
+        let scrolled = p.scroll;
+        assert!(scrolled > 0.0);
+        p.set_rows(p.rows.clone(), true);
+        assert_eq!((p.selected(), p.scroll), (0, scrolled));
+        p.set_rows(p.rows[..2].to_vec(), true);
+        assert_eq!(p.scroll, 0.0);
+    }
+
+    #[test]
     fn a_click_lands_on_the_row_that_is_drawn_there() {
         let p = panel(3);
         let list = view::list();
-        assert_eq!(p.row_at(100.0, list.y + view::HEADER + view::ROW * 1.5), Some(1));
+        assert_eq!(
+            p.row_at(100.0, list.y + view::HEADER + view::ROW * 1.5),
+            Some(1)
+        );
         assert_eq!(p.row_at(100.0, list.y + 2.0), None);
     }
 
@@ -316,10 +451,45 @@ mod tests {
     #[test]
     fn escape_backs_out_then_dismisses() {
         let mut p = panel(1);
-        p.mode = Mode::Settings;
-        assert_eq!(p.key(Key::Escape), Some(Command::Back));
+        p.show(Tab::Settings);
+        assert_eq!(p.key(Key::Escape), Some(Command::Show(Tab::Apps)));
         assert_eq!(p.key(Key::Left), Some(Command::Adjust(0, -1)));
-        p.mode = Mode::Browse;
+        p.show(Tab::Apps);
         assert_eq!(p.key(Key::Escape), Some(Command::Dismiss));
+    }
+
+    #[test]
+    fn the_rail_and_tab_key_switch_views() {
+        let mut p = panel(1);
+        assert_eq!(p.tab(), Tab::Apps);
+        assert_eq!(p.key(Key::BackTab), Some(Command::Show(Tab::Settings)));
+        for (i, tab) in Tab::ALL.into_iter().enumerate() {
+            let button = nav::button(i);
+            assert_eq!(
+                p.click(button.x + 5.0, button.y + 5.0),
+                Some(Command::Show(tab))
+            );
+            assert!(
+                button.x > view::list().x + view::list().w - 1.0,
+                "the rail must not cover rows"
+            );
+        }
+    }
+
+    #[test]
+    fn a_number_changes_only_through_its_buttons() {
+        let mut p = panel(1);
+        p.rows[0].control = Control::Stepper;
+        let y = view::list().y + view::HEADER;
+        let (minus, plus) = nav::stepper(y);
+        assert_eq!(
+            p.click(minus.x + 3.0, minus.y + 3.0),
+            Some(Command::Adjust(0, -1))
+        );
+        assert_eq!(
+            p.click(plus.x + 3.0, plus.y + 3.0),
+            Some(Command::Adjust(0, 1))
+        );
+        assert_eq!(p.click(60.0, y + 10.0), Some(Command::Redraw));
     }
 }

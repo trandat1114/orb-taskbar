@@ -7,7 +7,9 @@ use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, WPARAM};
 use windows::Win32::Globalization::*;
 use windows::Win32::Media::Audio::Endpoints::*;
 use windows::Win32::Media::Audio::*;
-use windows::Win32::NetworkManagement::IpHelper::{CancelMibChangeNotify2, NotifyNetworkConnectivityHintChange};
+use windows::Win32::NetworkManagement::IpHelper::{
+    CancelMibChangeNotify2, NotifyNetworkConnectivityHintChange,
+};
 use windows::Win32::Networking::NetworkListManager::*;
 use windows::Win32::Networking::WinSock::NL_NETWORK_CONNECTIVITY_HINT;
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
@@ -28,7 +30,9 @@ fn endpoint() -> windows_core::Result<IAudioEndpointVolume> {
     // SAFETY: COM is initialised on the UI thread.
     unsafe {
         let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-        devices.GetDefaultAudioEndpoint(eRender, eConsole)?.Activate(CLSCTX_ALL, None)
+        devices
+            .GetDefaultAudioEndpoint(eRender, eConsole)?
+            .Activate(CLSCTX_ALL, None)
     }
 }
 
@@ -53,15 +57,36 @@ pub fn toggle_mute() {
     }
 }
 
+/// Raises or lowers the level by `percent`; raising also unmutes.
+pub fn change_volume(percent: i32) {
+    if let Ok(endpoint) = endpoint() {
+        // SAFETY: live interface; a null event context is allowed.
+        unsafe {
+            if let Ok(level) = endpoint.GetMasterVolumeLevelScalar() {
+                let level = (level + percent as f32 / 100.0).clamp(0.0, 1.0);
+                let _ = endpoint.SetMasterVolumeLevelScalar(level, std::ptr::null());
+                if percent > 0 {
+                    let _ = endpoint.SetMute(false, std::ptr::null());
+                }
+            }
+        }
+    }
+}
+
 fn network() -> Option<String> {
     // SAFETY: COM calls on live interfaces; `batch` is a valid out array.
     unsafe {
-        let manager: INetworkListManager = CoCreateInstance(&NetworkListManager, None, CLSCTX_ALL).ok()?;
+        let manager: INetworkListManager =
+            CoCreateInstance(&NetworkListManager, None, CLSCTX_ALL).ok()?;
         let networks = manager.GetNetworks(NLM_ENUM_NETWORK_CONNECTED).ok()?;
         let mut batch = [None];
         let mut fetched = 0;
         networks.Next(&mut batch, Some(&mut fetched)).ok()?;
-        batch[0].as_ref()?.GetName().ok().map(|name| String::from_utf16_lossy(&name))
+        batch[0]
+            .as_ref()?
+            .GetName()
+            .ok()
+            .map(|name| String::from_utf16_lossy(&name))
     }
 }
 
@@ -76,15 +101,21 @@ fn battery() -> Option<(u8, bool)> {
         .then_some((status.BatteryLifePercent, status.ACLineStatus == 1))
 }
 
+/// The keyboard layout handle of `window`'s thread, or of this one.
+pub fn input_layout(window: Option<WindowId>) -> usize {
+    // SAFETY: a stale handle yields thread 0, which means the current thread.
+    unsafe {
+        let thread = window.map_or(0, |w| {
+            GetWindowThreadProcessId(HWND(w.0 as *mut c_void), None)
+        });
+        GetKeyboardLayout(thread).0 as usize
+    }
+}
+
 /// ISO 639 code of the Windows input language of `window`'s thread (e.g. "VIE", "ENG").
 /// An input method's own internal mode (such as Unikey's V/E switch) is not visible here.
 fn language(window: Option<WindowId>) -> String {
-    // SAFETY: a stale handle yields thread 0, which means the current thread.
-    let layout = unsafe {
-        let thread = window.map_or(0, |w| GetWindowThreadProcessId(HWND(w.0 as *mut c_void), None));
-        GetKeyboardLayout(thread)
-    };
-    let id = (layout.0 as usize & 0xFFFF) as u32;
+    let id = (input_layout(window) & 0xFFFF) as u32;
     let mut buffer = [0u16; 9];
     // SAFETY: the buffer length is passed with the buffer.
     let length = unsafe { GetLocaleInfoW(id, LOCALE_SISO639LANGNAME2, Some(&mut buffer)) };
@@ -100,11 +131,24 @@ fn formatted(write: impl Fn(&mut [u16]) -> i32) -> String {
 pub fn read_status(input_window: Option<WindowId>) -> SystemStatus {
     // SAFETY: a null locale name means the user default; buffers carry their lengths.
     let time = formatted(|b| unsafe {
-        GetTimeFormatEx(PCWSTR::null(), TIME_NOSECONDS, None, PCWSTR::null(), Some(b))
+        GetTimeFormatEx(
+            PCWSTR::null(),
+            TIME_NOSECONDS,
+            None,
+            PCWSTR::null(),
+            Some(b),
+        )
     });
     // SAFETY: as above.
     let date = formatted(|b| unsafe {
-        GetDateFormatEx(PCWSTR::null(), DATE_LONGDATE, None, PCWSTR::null(), Some(b), PCWSTR::null())
+        GetDateFormatEx(
+            PCWSTR::null(),
+            DATE_LONGDATE,
+            None,
+            PCWSTR::null(),
+            Some(b),
+            PCWSTR::null(),
+        )
     });
     SystemStatus {
         time,
@@ -126,7 +170,12 @@ static CONTROLLER: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsi
 fn notify_window(hwnd: isize) {
     // SAFETY: posting to a window handle is thread safe, even if it is gone.
     unsafe {
-        let _ = PostMessageW(Some(HWND(hwnd as *mut c_void)), WM_STATUS, WPARAM(0), LPARAM(0));
+        let _ = PostMessageW(
+            Some(HWND(hwnd as *mut c_void)),
+            WM_STATUS,
+            WPARAM(0),
+            LPARAM(0),
+        );
     }
 }
 
@@ -147,7 +196,12 @@ impl StatusWatch {
         let mut network = HANDLE::default();
         // SAFETY: the callback is a static function and is cancelled in Drop.
         let power = unsafe {
-            let _ = NotifyNetworkConnectivityHintChange(Some(connectivity_changed), None, 0, &mut network);
+            let _ = NotifyNetworkConnectivityHintChange(
+                Some(connectivity_changed),
+                None,
+                0,
+                &mut network,
+            );
             RegisterPowerSettingNotification(
                 HANDLE(controller.0),
                 &GUID_BATTERY_PERCENTAGE_REMAINING,

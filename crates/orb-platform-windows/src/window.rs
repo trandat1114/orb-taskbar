@@ -10,7 +10,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
-use windows::Win32::UI::Shell::ABN_FULLSCREENAPP;
+use windows::Win32::UI::Shell::{ABN_FULLSCREENAPP, NIN_SELECT};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows_core::{HSTRING, PCWSTR, w};
 
@@ -42,10 +42,14 @@ impl Window {
         let (ex, id) = match kind {
             WindowKind::Controller => (WS_EX_TOOLWINDOW, 0),
             // Content comes from DirectComposition, so no redirection bitmap is needed.
-            WindowKind::Orb => {
-                (WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, 1)
-            }
-            WindowKind::Panel => (WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, 2),
+            WindowKind::Orb => (
+                WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+                1,
+            ),
+            WindowKind::Panel => (
+                WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+                2,
+            ),
         };
         // SAFETY: the class name is a static string, `wndproc` has the required ABI and
         // lives for the whole program, and registering twice fails harmlessly.
@@ -98,7 +102,15 @@ impl Window {
     pub fn set_rect(&self, r: Rect) {
         // SAFETY: as above.
         unsafe {
-            let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), r.x, r.y, r.w, r.h, SWP_NOACTIVATE);
+            let _ = SetWindowPos(
+                self.hwnd,
+                Some(HWND_TOPMOST),
+                r.x,
+                r.y,
+                r.w,
+                r.h,
+                SWP_NOACTIVATE,
+            );
         }
     }
 
@@ -206,7 +218,10 @@ pub fn signal_existing_instance(title: &str) {
 }
 
 fn point(lparam: LPARAM) -> Point {
-    Point::new((lparam.0 & 0xFFFF) as i16 as i32, ((lparam.0 >> 16) & 0xFFFF) as i16 as i32)
+    Point::new(
+        (lparam.0 & 0xFFFF) as i16 as i32,
+        ((lparam.0 >> 16) & 0xFFFF) as i16 as i32,
+    )
 }
 
 fn down(key: VIRTUAL_KEY) -> bool {
@@ -229,6 +244,8 @@ fn translate_key(vk: u16) -> Option<Key> {
         VK_END => Key::End,
         VK_BACK => Key::Backspace,
         VK_DELETE => Key::Delete,
+        VK_TAB if down(VK_SHIFT) => Key::BackTab,
+        VK_TAB => Key::Tab,
         VK_APPS => Key::Menu,
         VK_F10 if down(VK_SHIFT) => Key::Menu,
         VK_A if ctrl => Key::SelectAll,
@@ -240,11 +257,18 @@ fn translate_key(vk: u16) -> Option<Key> {
 extern "system" fn wndproc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     // SAFETY: `hwnd` is the window currently receiving the message.
     let kind = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) };
-    let target = if kind == 1 { Target::Orb } else { Target::Panel };
+    let target = if kind == 1 {
+        Target::Orb
+    } else {
+        Target::Panel
+    };
     let interactive = kind != 0;
     let screen = || {
         let local = point(lparam);
-        let mut p = POINT { x: local.x, y: local.y };
+        let mut p = POINT {
+            x: local.x,
+            y: local.y,
+        };
         // SAFETY: `p` is a valid local.
         unsafe {
             let _ = ClientToScreen(hwnd, &mut p);
@@ -255,15 +279,28 @@ extern "system" fn wndproc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPA
     match message {
         WM_MOUSEACTIVATE if kind == 1 => return LRESULT(MA_NOACTIVATE as isize),
         WM_LBUTTONDOWN if interactive => {
-            events::push(Event::PointerDown { target, local: point(lparam), screen: screen() });
+            events::push(Event::PointerDown {
+                target,
+                local: point(lparam),
+                screen: screen(),
+            });
         }
         // Only movement during a press matters: there are no hover effects.
         WM_MOUSEMOVE if kind == 1 && wparam.0 & 0x0001 != 0 => {
-            events::push(Event::PointerMove { target, screen: screen() });
+            events::push(Event::PointerMove {
+                target,
+                screen: screen(),
+            });
         }
-        WM_LBUTTONUP if interactive => events::push(Event::PointerUp { target, local: point(lparam) }),
+        WM_LBUTTONUP if interactive => events::push(Event::PointerUp {
+            target,
+            local: point(lparam),
+        }),
         WM_CAPTURECHANGED if kind == 1 => events::push(Event::CaptureLost),
-        WM_RBUTTONUP if interactive => events::push(Event::RightUp { target, local: point(lparam) }),
+        WM_RBUTTONUP if interactive => events::push(Event::RightUp {
+            target,
+            local: point(lparam),
+        }),
         WM_MOUSEWHEEL if kind == 2 => {
             let delta = ((wparam.0 >> 16) & 0xFFFF) as i16;
             events::push(Event::Wheel(f32::from(delta) / 120.0));
@@ -280,7 +317,11 @@ extern "system" fn wndproc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPA
                 SURROGATE.set(unit);
             } else {
                 let units = [SURROGATE.replace(0), unit];
-                let units = if units[0] == 0 { &units[1..] } else { &units[..] };
+                let units = if units[0] == 0 {
+                    &units[1..]
+                } else {
+                    &units[..]
+                };
                 for c in char::decode_utf16(units.iter().copied()).flatten() {
                     events::push(Event::Char(c));
                 }
@@ -288,11 +329,11 @@ extern "system" fn wndproc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPA
             return LRESULT(0);
         }
         WM_ACTIVATE if kind == 2 && wparam.0 & 0xFFFF == 0 => events::push(Event::PanelDeactivated),
-        WM_INPUTLANGCHANGE => events::push(Event::StatusChanged),
+        WM_INPUTLANGCHANGE if kind == 2 => events::push(Event::InputLanguageChanged),
         WM_DISPLAYCHANGE if kind == 1 => events::push(Event::DisplaysChanged),
         WM_DPICHANGED if kind == 1 => events::push(Event::DpiChanged),
         WM_SETTINGCHANGE if kind == 1 && wparam.0 == SPI_SETWORKAREA.0 as usize => {
-            events::push(Event::DisplaysChanged);
+            events::push(Event::WorkAreaChanged);
         }
         WM_SETTINGCHANGE | WM_TIMECHANGE | WM_POWERBROADCAST if kind == 0 => {
             events::push(Event::StatusChanged);
@@ -300,9 +341,16 @@ extern "system" fn wndproc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPA
         events::WM_APPBAR if kind == 0 && wparam.0 == ABN_FULLSCREENAPP as usize => {
             events::push(Event::FullscreenChanged);
         }
-        // Explorer restarted and forgot every app bar.
+        // With version 4 the notification is in the low word and the anchor in `wparam`.
+        events::WM_TRAY if kind == 0 => match (lparam.0 & 0xFFFF) as u32 {
+            code if code == NIN_SELECT || code == NIN_SELECT + 1 => {
+                events::push(Event::TrayActivate)
+            }
+            WM_CONTEXTMENU => events::push(Event::TrayMenu(point(LPARAM(wparam.0 as isize)))),
+            _ => {}
+        },
         _ if kind == 0 && message == TASKBAR_CREATED.with(|m| *m) => {
-            crate::system::register_app_bar(hwnd);
+            events::push(Event::ShellRestarted)
         }
         WM_TIMER if kind == 0 => events::push(Event::Timer(wparam.0)),
         WM_HOTKEY if kind == 0 => events::push(Event::Hotkey(wparam.0 as i32)),
@@ -311,7 +359,11 @@ extern "system" fn wndproc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPA
         events::WM_SHOW_REQUEST if kind == 0 => events::push(Event::ShowRequested),
         WM_CLOSE => {
             // Alt+F4 on the panel only closes the panel.
-            events::push(if kind == 2 { Event::Key(Key::Escape) } else { Event::Quit });
+            events::push(if kind == 2 {
+                Event::Key(Key::Escape)
+            } else {
+                Event::Quit
+            });
             return LRESULT(0);
         }
         WM_ENDSESSION if wparam.0 != 0 => {

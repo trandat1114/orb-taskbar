@@ -2,7 +2,7 @@
 
 use crate::{ActiveClick, Animation, Detection, Gaming, Settings};
 
-pub const FIELDS: [&str; 12] = [
+pub const FIELDS: [&str; 13] = [
     "Orb diameter",
     "Background opacity",
     "Animation",
@@ -13,11 +13,38 @@ pub const FIELDS: [&str; 12] = [
     "In fullscreen apps",
     "Protected fullscreen",
     "Search shortcut",
-    "Pinned app shortcuts",
+    "App number shortcuts",
     "Search files",
+    "Hide Windows taskbar",
 ];
 
-const HOTKEYS: [&str; 4] = ["Ctrl+Alt+Space", "Ctrl+Shift+Space", "Alt+Shift+Space", "Ctrl+Alt+`"];
+const HOTKEYS: [&str; 4] = [
+    "Ctrl+Alt+Space",
+    "Ctrl+Shift+Space",
+    "Alt+Shift+Space",
+    "Ctrl+Alt+`",
+];
+
+/// How a field is edited, so the panel can draw the right control.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FieldKind {
+    Number,
+    Toggle(bool),
+    Choice,
+}
+
+pub fn kind(s: &Settings, field: usize) -> FieldKind {
+    match field {
+        0 | 1 => FieldKind::Number,
+        3 => FieldKind::Toggle(s.reduced_motion),
+        4 => FieldKind::Toggle(s.snap_edges),
+        5 => FieldKind::Toggle(s.snap_corners),
+        10 => FieldKind::Toggle(s.app_hotkeys),
+        11 => FieldKind::Toggle(s.file_search),
+        12 => FieldKind::Toggle(s.hide_taskbar),
+        _ => FieldKind::Choice,
+    }
+}
 
 pub fn value(s: &Settings, field: usize) -> String {
     let on = |b: bool| if b { "On" } else { "Off" }.to_string();
@@ -50,13 +77,14 @@ pub fn value(s: &Settings, field: usize) -> String {
         .into(),
         9 => s.search_hotkey.clone(),
         10 => {
-            if s.pinned_hotkeys {
-                format!("{}+1…9", s.pinned_modifiers)
+            if s.app_hotkeys {
+                format!("{}+1…9", s.app_modifiers)
             } else {
                 "Off".into()
             }
         }
         11 => on(s.file_search),
+        12 => on(s.hide_taskbar),
         _ => String::new(),
     }
 }
@@ -78,14 +106,31 @@ pub fn adjust(s: &mut Settings, field: usize, step: i32) {
             use ActiveClick::*;
             s.active_click = cycle(s.active_click, &[Minimize, DoNothing, CycleWindows], step);
         }
-        7 => s.gaming = cycle(s.gaming, &[Gaming::HideCompletely, Gaming::StayVisible], step),
-        8 => s.detection = cycle(s.detection, &[Detection::AnyFullscreen, Detection::GamesOnly], step),
-        9 => {
-            let current = HOTKEYS.iter().position(|h| *h == s.search_hotkey).map_or(-1, |i| i as i32);
-            s.search_hotkey = HOTKEYS[(current + step).rem_euclid(HOTKEYS.len() as i32) as usize].into();
+        7 => {
+            s.gaming = cycle(
+                s.gaming,
+                &[Gaming::HideCompletely, Gaming::StayVisible],
+                step,
+            )
         }
-        10 => s.pinned_hotkeys = !s.pinned_hotkeys,
+        8 => {
+            s.detection = cycle(
+                s.detection,
+                &[Detection::AnyFullscreen, Detection::GamesOnly],
+                step,
+            )
+        }
+        9 => {
+            let current = HOTKEYS
+                .iter()
+                .position(|h| *h == s.search_hotkey)
+                .map_or(-1, |i| i as i32);
+            s.search_hotkey =
+                HOTKEYS[(current + step).rem_euclid(HOTKEYS.len() as i32) as usize].into();
+        }
+        10 => s.app_hotkeys = !s.app_hotkeys,
         11 => s.file_search = !s.file_search,
+        12 => s.hide_taskbar = !s.hide_taskbar,
         _ => {}
     }
 }
@@ -102,6 +147,9 @@ mod tests {
             assert_ne!(s, Settings::default(), "{name}");
             assert_eq!(s.clone().normalized(), s);
             assert!(!value(&s, field).is_empty());
+            if let FieldKind::Toggle(on) = kind(&Settings::default(), field) {
+                assert_eq!(kind(&s, field), FieldKind::Toggle(!on), "{name}");
+            }
         }
     }
 }

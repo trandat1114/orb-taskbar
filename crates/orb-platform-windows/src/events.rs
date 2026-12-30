@@ -9,7 +9,8 @@ use orb_core::input::Key;
 use orb_core::system::WindowId;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, GetMessageW, MSG, PM_REMOVE, PeekMessageW, PostMessageW, TranslateMessage, WM_APP,
+    DispatchMessageW, GetMessageW, MSG, PM_REMOVE, PeekMessageW, PostMessageW, TranslateMessage,
+    WM_APP,
 };
 
 pub(crate) const WM_WAKE: u32 = WM_APP + 1;
@@ -18,6 +19,7 @@ pub(crate) const WM_SHOW_REQUEST: u32 = WM_APP + 3;
 pub(crate) const WM_STATUS: u32 = WM_APP + 4;
 /// The shell's app bar notifications.
 pub(crate) const WM_APPBAR: u32 = WM_APP + 5;
+pub(crate) const WM_TRAY: u32 = WM_APP + 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
@@ -28,11 +30,24 @@ pub enum Target {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     /// `local` is in physical pixels of the window; `screen` in virtual-desktop pixels.
-    PointerDown { target: Target, local: Point, screen: Point },
-    PointerMove { target: Target, screen: Point },
-    PointerUp { target: Target, local: Point },
+    PointerDown {
+        target: Target,
+        local: Point,
+        screen: Point,
+    },
+    PointerMove {
+        target: Target,
+        screen: Point,
+    },
+    PointerUp {
+        target: Target,
+        local: Point,
+    },
     CaptureLost,
-    RightUp { target: Target, local: Point },
+    RightUp {
+        target: Target,
+        local: Point,
+    },
     Wheel(f32),
     Key(Key),
     Char(char),
@@ -45,9 +60,19 @@ pub enum Event {
     WindowsChanged,
     Timer(usize),
     DisplaysChanged,
+    WorkAreaChanged,
+    /// Explorer restarted: app bars, tray icons and taskbar windows are new.
+    ShellRestarted,
+    /// Explorer showed a taskbar window.
+    TaskbarShown,
+    TrayActivate,
+    /// Screen coordinates at which to open the tray icon's menu.
+    TrayMenu(Point),
     /// The orb moved to a monitor with another scale.
     DpiChanged,
     StatusChanged,
+    /// The focused panel was switched to another input language.
+    InputLanguageChanged,
     Worker,
     ShowRequested,
     Quit,
@@ -69,8 +94,13 @@ pub(crate) fn controller() -> HWND {
 pub(crate) fn push(event: Event) {
     let wake = QUEUE.with_borrow_mut(|queue| {
         // Bursts of the same notification collapse into one.
-        if matches!(event, Event::WindowsChanged | Event::FullscreenChanged | Event::StatusChanged)
-            && queue.contains(&event)
+        if matches!(
+            event,
+            Event::WindowsChanged
+                | Event::FullscreenChanged
+                | Event::StatusChanged
+                | Event::TaskbarShown
+        ) && queue.contains(&event)
         {
             return false;
         }

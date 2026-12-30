@@ -15,10 +15,10 @@ pub enum StatusTarget {
 }
 
 const CHIPS: [(StatusTarget, f32, f32); 4] = [
-    (StatusTarget::Network, 10.0, 144.0),
-    (StatusTarget::Volume, 160.0, 72.0),
-    (StatusTarget::Battery, 238.0, 76.0),
-    (StatusTarget::Language, 320.0, 50.0),
+    (StatusTarget::Network, 10.0, 192.0),
+    (StatusTarget::Volume, 208.0, 72.0),
+    (StatusTarget::Battery, 286.0, 76.0),
+    (StatusTarget::Language, 368.0, 50.0),
 ];
 
 fn chip(x: f32, w: f32) -> RectF {
@@ -29,7 +29,10 @@ pub(crate) fn hit(x: f32, y: f32) -> Option<StatusTarget> {
     if RectF::new(10.0, 8.0, WIDTH - 20.0, 32.0).contains(x, y) {
         return Some(StatusTarget::Clock);
     }
-    CHIPS.iter().find(|(_, left, w)| chip(*left, *w).contains(x, y)).map(|c| c.0)
+    CHIPS
+        .iter()
+        .find(|(_, left, w)| chip(*left, *w).contains(x, y))
+        .map(|c| c.0)
 }
 
 fn battery_glyph(percent: u8, charging: bool) -> char {
@@ -63,20 +66,64 @@ fn content(status: &SystemStatus, target: StatusTarget) -> (char, String) {
     }
 }
 
-pub(crate) fn draw(status: &SystemStatus, theme: &Theme, scene: &mut Scene) {
+/// `open` is the chip whose controls are on screen.
+pub(crate) fn draw(
+    status: &SystemStatus,
+    open: Option<StatusTarget>,
+    theme: &Theme,
+    scene: &mut Scene,
+) {
+    let accent = Some((theme.accent, 1.0));
+    if open == Some(StatusTarget::Clock) {
+        let rect = RectF::new(10.0, 8.0, 128.0, 32.0);
+        scene.push(Primitive::Rect {
+            rect,
+            radius: 10.0,
+            fill: None,
+            stroke: accent,
+        });
+    }
     let mut text = |rect, text: String, font, color, align| {
-        scene.push(Primitive::Text { rect, text, font, color, align });
+        scene.push(Primitive::Text {
+            rect,
+            text,
+            font,
+            color,
+            align,
+        });
     };
-    text(RectF::new(18.0, 8.0, 120.0, 32.0), status.time.clone(), Font::Clock, theme.text, Align::Start);
+    text(
+        RectF::new(18.0, 8.0, 120.0, 32.0),
+        status.time.clone(),
+        Font::Clock,
+        theme.text,
+        Align::Start,
+    );
     let date = RectF::new(140.0, 8.0, WIDTH - 158.0, 32.0);
-    text(date, status.date.clone(), Font::Small, theme.muted, Align::End);
+    text(
+        date,
+        status.date.clone(),
+        Font::Small,
+        theme.muted,
+        Align::End,
+    );
 
     for (target, x, w) in CHIPS {
         let area = chip(x, w);
         let (glyph, label) = content(status, target);
-        scene.push(Primitive::Rect { rect: area, radius: 13.0, fill: Some(theme.fill), stroke: None });
+        let stroke = accent.filter(|_| open == Some(target));
+        scene.push(Primitive::Rect {
+            rect: area,
+            radius: 13.0,
+            fill: Some(theme.fill),
+            stroke,
+        });
         // The language chip is too narrow for an icon.
-        let icon = if target == StatusTarget::Language { 0.0 } else { 20.0 };
+        let icon = if target == StatusTarget::Language {
+            0.0
+        } else {
+            20.0
+        };
         if icon > 0.0 {
             scene.push(Primitive::Text {
                 rect: RectF::new(area.x + 6.0, area.y, 18.0, area.h),
@@ -87,11 +134,20 @@ pub(crate) fn draw(status: &SystemStatus, theme: &Theme, scene: &mut Scene) {
             });
         }
         scene.push(Primitive::Text {
-            rect: RectF::new(area.x + 6.0 + icon + 2.0, area.y, area.w - icon - 12.0, area.h),
+            rect: RectF::new(
+                area.x + 6.0 + icon + 2.0,
+                area.y,
+                area.w - icon - 12.0,
+                area.h,
+            ),
             text: label,
             font: Font::Small,
             color: theme.text,
-            align: if icon > 0.0 { Align::Start } else { Align::Center },
+            align: if icon > 0.0 {
+                Align::Start
+            } else {
+                Align::Center
+            },
         });
     }
 }
@@ -120,7 +176,7 @@ mod tests {
             language: "VIE".into(),
         };
         let mut scene = Vec::new();
-        draw(&status, &Theme::new("", "", 0.8), &mut scene);
+        draw(&status, None, &Theme::new("", "", 0.8), &mut scene);
         let shown: Vec<&str> = scene
             .iter()
             .filter_map(|p| match p {

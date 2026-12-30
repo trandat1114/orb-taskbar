@@ -4,6 +4,10 @@ A lightweight, keyboard-first floating control for Windows 11. It stays a small 
 
 An earlier .NET/WPF version is kept under the tag [`dotnet-v1`](https://github.com/trandat1114/orb-taskbar/tree/dotnet-v1).
 
+## Download
+
+Get the portable zip from [Releases](https://github.com/trandat1114/orb-taskbar/releases/latest), extract it anywhere you can write to and run `orb-taskbar.exe`. There is nothing to install. Its settings stay in the `data` folder next to the program; to remove it, exit the app and delete the folder. The program is not code-signed, so Windows SmartScreen may ask for confirmation the first time (*More info* → *Run anyway*).
+
 ## Build and run
 
 Requirements: Windows 11, Rust stable (MSVC toolchain), Visual Studio Build Tools with the C++ workload and a Windows SDK.
@@ -13,7 +17,9 @@ cargo build --release
 .\target\release\orb-taskbar.exe
 ```
 
-Settings, positions, the app cache and logs are stored in `%APPDATA%\OrbTaskbar`. Orb Taskbar does not add itself to Windows startup.
+`pwsh scripts/package.ps1` builds the portable zip.
+
+Settings, positions, the app cache and logs are stored in the `data` folder next to the executable if there is one, and in `%APPDATA%\OrbTaskbar` otherwise. Orb Taskbar does not add itself to Windows startup.
 
 | Option | Effect |
 | --- | --- |
@@ -27,41 +33,51 @@ Settings, positions, the app cache and logs are stored in `%APPDATA%\OrbTaskbar`
 | --- | --- |
 | Left click the orb | Open or close the panel |
 | Drag the orb | Move it |
-| Right click the orb | Menu: search, next monitor, reset position, snap, reduced motion, settings, hide, exit |
-| `Ctrl+Alt+Space` | Open search from anywhere |
+| Right click the orb | Menu: search, next monitor, reset position, snap, reduced motion, settings, hide (only while the taskbar is shown), exit |
+| `Ctrl+Alt+Space` | Open search from anywhere; press again to hide the panel and orb and return to your app |
+| `Ctrl+Alt+1…9` | Open or switch to the app carrying that number in the panel |
+| `Tab` / `Shift+Tab` | Next / previous view |
 | `↑` `↓`, `Page Up`, `Page Down` | Select |
 | `Enter` | Run the selected item |
 | `→` / `←` | Show the windows of an app / go back |
 | Menu key, `Shift+F10`, right click | Item options: new instance, minimize, pin, reorder |
 | `Esc` or click outside | Back, then close |
 
-Hovering does nothing. If you hide the orb, start the program again to bring it back.
+Hovering does nothing. A hidden orb leaves an icon in the notification area: click it to bring the orb back, or right click for search, settings and exit.
 
 ## Features
 
-**Status header.** Time and date, network name, speaker level, battery percentage and the Windows keyboard language. Click the speaker to mute or unmute; the others open the matching Settings page. It updates from Windows notifications while the panel is open. The language shown is the Windows input language of the app you were using, so the internal V/E switch of an input method such as Unikey is not reflected.
+**Status header.** Time and date, network name, speaker level, battery percentage and the Windows keyboard language. Click a value to change it in place: the clock shows a month calendar, the network lists saved Wi-Fi networks in range, the speaker has volume buttons and a mute switch, the battery switches power plans and the language lists the installed layouts. Each list ends with a link to the full Windows page. Listing Wi-Fi networks needs location access to be on. A language switch made while the panel is open shows at once. It updates from Windows notifications while the panel is open. The language shown is the Windows input language of the app you were using, so the internal V/E switch of an input method such as Unikey is not reflected.
 
 **Orb.** 48 px by default (32–80 px), 80% background opacity, never takes focus. Sizes scale with each monitor's DPI. A movement threshold separates a click from a drag.
 
 **Position.** Free dragging across monitors, including negative coordinates. One position is saved per monitor and restored after a restart or display change. Snapping to edges or corners is optional.
 
-**Launcher.** Pinned and running apps, window switching, recent apps, custom commands, Windows Settings pages and system controls. Restart, shut down and sign out need a second `Enter`. Search is fuzzy and ignores diacritics (`cai dat` finds `Cài đặt`). File search is off by default and limited to Desktop, Documents and Downloads.
+**Views.** The panel opens on pinned and running apps. A rail on the right switches to recent apps, Windows Settings pages, commands and system controls, tray programs, and Orb settings.
+
+**Tray programs.** Lists running programs that have a notification area icon. `Enter` activates their window or starts them again, which most tray programs answer by showing themselves. Windows offers no API for another program's tray icon, so their own right-click menus are not available. The list is read from the icon history Windows keeps in the registry.
+
+**Launcher.** Window switching, custom commands and system controls. Restart, shut down and sign out need a second `Enter`. Search is fuzzy and ignores diacritics (`cai dat` finds `Cài đặt`). File search is off by default and limited to Desktop, Documents and Downloads.
 
 **Window management.** Clicking a minimized app restores it and clicking an inactive app activates it. For the already active app: minimize (default), do nothing, or cycle its windows. Nothing is ever closed or terminated.
 
 **Animation.** One-shot DirectComposition transitions run by the Windows compositor. *Reduced motion* keeps only a fade, *Completely static* removes all of it, and the Windows "Animation effects" setting is respected.
 
-**Gaming protection.** While a fullscreen application is in front, the orb and panel are hidden and the global shortcuts are released. Everything returns when it leaves fullscreen. By default any fullscreen application counts.
+**Gaming protection.** While a fullscreen application is in front, the orb and panel are hidden and the global shortcuts are released. Everything returns when it leaves fullscreen. By default any fullscreen application counts. A maximized window does not, with or without a title bar.
 
-**Settings.** Choose *Orb settings* in the panel and use `←` `→`. Colours, game process lists and custom commands are edited in `settings.json`, which is re-read the next time the panel opens.
+**Settings.** Open *Orb settings* from the rail. Numbers have − and + buttons, on/off options a switch, and `←` `→` change the selected one. Colours, game process lists and custom commands are edited in `settings.json`, which is re-read the next time the panel opens.
 
-**Recovery.** Settings are written atomically and repaired if out of range. After three unclean exits in a row the next start runs in safe mode. The app changes nothing in Windows itself, so a crash leaves the desktop as it was.
+**Hiding the taskbar.** Off by default. *Hide Windows taskbar* in Orb settings puts the taskbar of every monitor out of sight and gives its space to other windows: it is set to auto-hide, made fully transparent and lets clicks through. It is not removed, so `Win+number` and the other taskbar shortcuts keep working. While it is on, the orb cannot be hidden. Your previous auto-hide setting is restored when Orb Taskbar exits, when you turn the option off, and, through a small helper process, when the app is killed. If both were killed together, start the app again, or use `--restore-defaults`. While the taskbar is hidden, the tray view is the way to reach other programs' tray icons.
+
+**Recovery.** Settings are written atomically and repaired if out of range. After three unclean exits in a row the next start runs in safe mode. Apart from the optional taskbar hiding, the app changes nothing in Windows.
 
 ## Windows shortcuts
 
 Only `RegisterHotKey` is used: no keyboard hook and no DLL injection. The shortcut parser cannot express the Windows key and rejects `Alt+Tab`, `Alt+F4` and `Ctrl+Esc`, so `Win+1…0`, `Win+T`, `Win+D`, `Win+E`, `Win+Tab` and `Alt+Tab` stay with Windows.
 
-Windows has no supported API to read or change the order of native taskbar pins, so Orb keeps its own pin list. Optional shortcuts `Ctrl+Alt+1…9` open the first nine.
+**App numbers.** The panel numbers its apps: pinned ones first, then running ones in the order they appeared, so a number stays with its app until an earlier one is closed. `Ctrl+Alt+number` opens them from anywhere. If your keyboard layout types characters with `AltGr+number`, turn *App number shortcuts* off or change `app_modifiers` in `settings.json`.
+
+Windows has no supported API to read or change the order of native taskbar pins, so Orb keeps its own pin list.
 
 ## Other limitations
 
@@ -101,11 +117,11 @@ Start-Process .\target\release\orb-taskbar.exe -Wait -ArgumentList '--data-dir',
 Get-Content "$env:TEMP\orb-result\results.txt"
 ```
 
-The self-test calls the application's own handlers without synthesising mouse or keyboard input. These still need a manual check: a physical shortcut press and mouse drag, detection with a real fullscreen game, launching and minimizing other applications, context menus, and dragging between monitors with different scaling.
+The self-test calls the application's own handlers without synthesising mouse or keyboard input. It hides the taskbar for a moment, and its shortcut check fails if another copy of the app is running. These still need a manual check: a physical shortcut press and mouse drag, detection with a real fullscreen game, launching and minimizing other applications, context menus, and dragging between monitors with different scaling.
 
 ## Performance
 
-Measured with `pwsh scripts/benchmark.ps1`, three runs each, on a Windows 11 development machine in normal use:
+Measured with `pwsh scripts/benchmark.ps1`, three runs each, on a Windows 11 development machine in normal use. The table was taken before the status header, tray view, taskbar hiding and app numbers were added, and has not been repeated since:
 
 | | Collapsed | Panel kept open |
 | --- | --- | --- |
@@ -115,7 +131,7 @@ Measured with `pwsh scripts/benchmark.ps1`, three runs each, on a Windows 11 dev
 | Working set | 34 MB | 52–53 MB |
 | Private memory | 10 MB | 18–19 MB |
 
-The executable is 954 KB. Searching 500 applications takes about 0.31 ms (`cargo bench -p orb-core`). These are figures from one machine, not a comparison with other tools.
+The executable of 0.2.0 is 1.2 MB, with the C runtime linked in. Searching 500 applications takes about 0.31 ms (`cargo bench -p orb-core`). These are figures from one machine, not a comparison with other tools.
 
 ## License
 
