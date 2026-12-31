@@ -1,0 +1,41 @@
+name: Something is broken
+description: The orb misbehaves, crashes or does something you didn't expect
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: And what did you expect instead? A screenshot or short recording helps a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can I make it happen too?
+      placeholder: |
+        1. Open the panel
+        2. ...
+  - type: input
+    id: version
+    attributes:
+      label: Orb Taskbar version
+      placeholder: 0.3.0, portable zip
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version and monitors
+      description: Run `winver` for the version.
+      placeholder: Windows 11 25H2, two monitors at 100% and 150%
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: |
+        The newest `orb.*.log`, from the `data` folder next to the program or from `%LOCALAPPDATA%\OrbTaskbar`.
+        Have a quick look before pasting: it can contain file paths with your user name.
+      render: text

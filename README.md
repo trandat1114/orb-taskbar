@@ -1,6 +1,15 @@
 # Orb Taskbar
 
-A lightweight, keyboard-first floating control for Windows 11. It stays a small round orb until you click it or press the search shortcut. Written in Rust on the Win32 API, Direct2D, DirectWrite and DirectComposition, with no web view or UI framework.
+A small round button that floats on your Windows 11 desktop. Press `Ctrl+Alt+Space`, type a few letters, hit `Enter`, and you're in the app you wanted. The rest of the time it's just a dot in the corner.
+
+You can keep it next to the normal taskbar, or hide the taskbar and let the orb do its job.
+
+- **Switch and launch without the mouse.** `Ctrl+Alt+1…9` opens the app with that number. Search is fine with skipped letters and missing accents, so `cai dat` finds `Cài đặt`.
+- **The everyday stuff is one click away:** clock and calendar, Wi-Fi, volume, power plan, keyboard language, tray programs.
+- **It gets out of the way of games.** When something goes fullscreen, the orb disappears and gives its shortcuts back.
+- **It's small.** One 1.2 MB `.exe`, written in Rust straight on Win32 and Direct2D. No Electron, no web view, no installer, no keyboard hook.
+
+It's a young project, so expect a rough edge here and there. If you hit one, [tell me about it](https://github.com/trandat1114/orb-taskbar/issues/new/choose). Want to help out? Start with [CONTRIBUTING](CONTRIBUTING.md).
 
 An earlier .NET/WPF version is kept under the tag [`dotnet-v1`](https://github.com/trandat1114/orb-taskbar/tree/dotnet-v1).
 
