@@ -1,4 +1,4 @@
-# Push a tag such as v0.3.0 to build the portable zip, publish it and update the Scoop bucket.
+# Push a tag such as v0.3.0 to build the portable zip and bare exe, publish them and update the Scoop bucket.
 name: Release
 
 on:
@@ -32,7 +32,7 @@ jobs:
 
       - name: Publish
         run: |
-          gh release create $env:GITHUB_REF_NAME "target/dist/orb-taskbar-$env:VERSION-windows-x64-portable.zip" --title "Orb Taskbar $env:VERSION (portable)" --generate-notes --verify-tag
+          gh release create $env:GITHUB_REF_NAME "target/dist/orb-taskbar-$env:VERSION-windows-x64-portable.zip" "target/dist/orb-taskbar-$env:VERSION-windows-x64.exe" --title "Orb Taskbar $env:VERSION" --generate-notes --verify-tag
           if ($LASTEXITCODE -ne 0) { throw 'release failed' }
 
       - name: Update the Scoop bucket

@@ -24,5 +24,7 @@ Set-Content "$folder\data\about.txt" 'Portable mode: Orb Taskbar keeps its setti
 
 $zip = "$dist\orb-taskbar-$version-windows-x64-portable.zip"
 Compress-Archive -Path $folder -DestinationPath $zip
-"$zip"
-"SHA256 $((Get-FileHash $zip).Hash)"
+# For winget: without a data folder beside it, the settings survive upgrades in %APPDATA%.
+$exe = "$dist\orb-taskbar-$version-windows-x64.exe"
+Copy-Item "$folder\orb-taskbar.exe" $exe
+foreach ($file in $zip, $exe) { "$file"; "SHA256 $((Get-FileHash $file).Hash)" }

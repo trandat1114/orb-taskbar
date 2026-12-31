@@ -320,7 +320,7 @@ checksum = "d6790f58c7ff633d8771f42965289203411a5e5c68388703c06e14f24770b41e"
 
 [[package]]
 name = "orb-app"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "orb-core",
@@ -341,7 +341,7 @@ dependencies = [
 
 [[package]]
 name = "orb-core"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "criterion",
  "serde",
@@ -350,7 +350,7 @@ dependencies = [
 
 [[package]]
 name = "orb-game-guard"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "orb-core",
  "orb-settings",
@@ -358,7 +358,7 @@ dependencies = [
 
 [[package]]
 name = "orb-launcher"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "orb-core",
  "serde",
@@ -366,7 +366,7 @@ dependencies = [
 
 [[package]]
 name = "orb-platform-windows"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "orb-core",
@@ -378,18 +378,18 @@ dependencies = [
 
 [[package]]
 name = "orb-recovery"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "orb-renderer"
-version = "0.2.1"
+version = "0.3.0"
 
 [[package]]
 name = "orb-settings"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "orb-core",
  "serde",
@@ -399,7 +399,7 @@ dependencies = [
 
 [[package]]
 name = "orb-ui"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "orb-core",
  "orb-renderer",
@@ -407,7 +407,7 @@ dependencies = [
 
 [[package]]
 name = "orb-window-manager"
-version = "0.2.1"
+version = "0.3.0"
 dependencies = [
  "orb-core",
 ]
