@@ -1,0 +1,48 @@
+# Push a tag such as v0.3.0 to build the portable zip, publish it and update the Scoop bucket.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: The tag must match the version in Cargo.toml
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME, but Cargo.toml says $version" }
+          "VERSION=$version" >> $env:GITHUB_ENV
+
+      - run: rustup toolchain install stable --profile minimal
+      - run: rustup default stable
+      - run: cargo test --workspace --locked
+      - run: ./scripts/package.ps1
+
+      - name: Publish
+        run: |
+          gh release create $env:GITHUB_REF_NAME "target/dist/orb-taskbar-$env:VERSION-windows-x64-portable.zip" --title "Orb Taskbar $env:VERSION (portable)" --generate-notes --verify-tag
+          if ($LASTEXITCODE -ne 0) { throw 'release failed' }
+
+      - name: Update the Scoop bucket
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          git fetch origin main
+          git switch --force-create main origin/main
+          ./scripts/update-bucket.ps1 -Version $env:VERSION -Zip "target/dist/orb-taskbar-$env:VERSION-windows-x64-portable.zip"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Scoop: orb-taskbar $env:VERSION" -- bucket/orb-taskbar.json
+          git push origin main

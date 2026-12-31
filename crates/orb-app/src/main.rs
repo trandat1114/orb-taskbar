@@ -4,16 +4,17 @@ mod controller;
 mod graphics;
 mod panel;
 mod selftest;
+mod storage;
 mod taskbar;
 mod worker;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Instant;
 
-use anyhow::Context;
 use orb_platform_windows as platform;
 use orb_recovery::Session;
+use storage::Folders;
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
 
 static MARKER: OnceLock<PathBuf> = OnceLock::new();
@@ -27,7 +28,9 @@ fn restore_taskbar() {
 }
 
 struct Options {
-    data: PathBuf,
+    folders: Folders,
+    /// What Windows runs to start this copy again.
+    startup_command: String,
     safe_mode: bool,
     restore_defaults: bool,
     keep_expanded: bool,
@@ -39,7 +42,8 @@ struct Options {
 impl Options {
     fn parse() -> anyhow::Result<Self> {
         let mut options = Self {
-            data: PathBuf::new(),
+            folders: Folders::default(),
+            startup_command: String::new(),
             safe_mode: false,
             restore_defaults: false,
             keep_expanded: false,
@@ -61,16 +65,26 @@ impl Options {
                 _ => {}
             }
         }
-        let data = match data {
-            Some(path) => path,
-            None => match portable_data() {
-                Some(path) => path,
-                None => PathBuf::from(std::env::var_os("APPDATA").context("APPDATA is not set")?)
-                    .join("OrbTaskbar"),
-            },
+        let data = data.map(std::path::absolute).transpose()?;
+        options.startup_command = startup_command(&std::env::current_exe()?, data.as_deref());
+        options.folders = match data.or_else(portable_data) {
+            Some(path) => Folders::single(&path)?,
+            None => Folders::of_user()?,
         };
-        options.data = std::path::absolute(data)?;
         Ok(options)
+    }
+}
+
+fn startup_command(exe: &Path, data: Option<&Path>) -> String {
+    // A backslash before the closing quote would escape it.
+    let quote = |path: &Path| {
+        let path = path.to_string_lossy();
+        let slash = if path.ends_with('\\') { "\\" } else { "" };
+        format!("\"{path}{slash}\"")
+    };
+    match data {
+        Some(data) => format!("{} --data-dir {}", quote(exe), quote(data)),
+        None => quote(exe),
     }
 }
 
@@ -86,7 +100,7 @@ fn start_logging(options: &Options) -> anyhow::Result<()> {
         .filename_prefix("orb")
         .filename_suffix("log")
         .max_log_files(3)
-        .build(&options.data)?;
+        .build(&options.folders.local)?;
     tracing_subscriber::fmt()
         .with_writer(appender)
         .with_ansi(false)
@@ -100,15 +114,16 @@ fn start_logging(options: &Options) -> anyhow::Result<()> {
 
 fn run(started: Instant) -> anyhow::Result<bool> {
     let options = Options::parse()?;
-    std::fs::create_dir_all(&options.data)?;
+    options.folders.create()?;
     if let Some(owner) = options.guard_of {
-        taskbar::guard(owner, &options.data);
+        taskbar::guard(owner, &options.folders.local);
         return Ok(true);
     }
 
-    // One instance per data directory; launching again brings a hidden orb back.
+    // One instance per settings folder; launching again brings a hidden orb back.
     let key = options
-        .data
+        .folders
+        .settings
         .to_string_lossy()
         .to_lowercase()
         .replace('\\', "/");
@@ -119,14 +134,19 @@ fn run(started: Instant) -> anyhow::Result<bool> {
         return Ok(true);
     }
 
-    let _ = DATA.set(options.data.clone());
+    // Before anything opens these files, the log included.
+    let not_moved = options.folders.migrate();
+    let _ = DATA.set(options.folders.local.clone());
     start_logging(&options)?;
+    for (path, error) in not_moved {
+        tracing::warn!(path = %path.display(), %error, "could not move to the local folder");
+    }
     platform::enable_dpi_awareness();
     platform::init_com();
     if options.restore_defaults {
-        orb_recovery::restore_defaults(&options.data)?;
+        orb_recovery::restore_defaults(&options.folders.settings, &options.folders.local)?;
     }
-    let session = Session::begin(&options.data)?;
+    let session = Session::begin(&options.folders.local)?;
     let _ = MARKER.set(session.marker().to_path_buf());
     platform::Window::on_end_session(|| {
         restore_taskbar();
@@ -140,7 +160,8 @@ fn run(started: Instant) -> anyhow::Result<bool> {
         tracing::warn!(crashes = session.crashes, "starting in safe mode");
     }
     let mut controller =
-        controller::Controller::new(&options.data, &title, safe_mode, options.keep_expanded)?;
+        controller::Controller::new(&options.folders, &title, safe_mode, options.keep_expanded)?;
+    controller.startup_command = options.startup_command.clone();
     controller.start()?;
     tracing::info!(
         milliseconds = started.elapsed().as_secs_f64() * 1000.0,
@@ -168,5 +189,23 @@ fn main() -> std::process::ExitCode {
             tracing::error!(%error, "fatal");
             std::process::ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_startup_command_quotes_its_paths() {
+        let exe = Path::new(r"C:\My Apps\orb-taskbar.exe");
+        assert_eq!(
+            startup_command(exe, None),
+            r#""C:\My Apps\orb-taskbar.exe""#
+        );
+        assert_eq!(
+            startup_command(exe, Some(Path::new(r"D:\"))),
+            r#""C:\My Apps\orb-taskbar.exe" --data-dir "D:\\""#
+        );
     }
 }

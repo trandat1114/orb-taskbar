@@ -8,6 +8,7 @@ mod compositor;
 mod events;
 mod quick;
 mod shell;
+mod startup;
 mod status;
 mod system;
 mod taskbar;
@@ -21,6 +22,7 @@ pub use quick::{
     power_plans, set_input_language, set_power_plan, today, wifi_connect, wifi_networks,
 };
 pub use shell::{IconImage, decode_image, init_com, installed_apps, load_icon};
+pub use startup::{Startup, set_startup, startup};
 pub use status::{StatusWatch, VolumeWatch, change_volume, input_layout, read_status, toggle_mute};
 pub use system::*;
 pub use taskbar::{

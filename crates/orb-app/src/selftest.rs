@@ -8,11 +8,12 @@ use std::time::Duration;
 
 use orb_core::geometry::Point;
 use orb_core::input::Key;
+use orb_core::search::Action;
 use orb_core::state::{OrbState, Trigger};
 use orb_core::system::Monitor;
 use orb_platform_windows::{self as platform, render_png};
 use orb_renderer::orb_scene;
-use orb_ui::Mode;
+use orb_ui::{Control, Mode};
 
 use crate::controller::Controller;
 use crate::graphics::theme;
@@ -364,6 +365,20 @@ pub fn run(app: &mut Controller, output: &Path) -> anyhow::Result<bool> {
         "settings view opens",
         app.panel.model.rows().len() >= orb_settings::FIELDS.len(),
         app.state(),
+    );
+    // Only read: switching it would change the user's own startup entry.
+    let registered = platform::startup(&app.startup_command) == platform::Startup::On;
+    let startup = app
+        .panel
+        .model
+        .rows()
+        .iter()
+        .find(|r| r.item.action == Action::Startup)
+        .map(|r| r.control);
+    report.check(
+        "start with Windows shows what is registered",
+        startup == Some(Control::Switch(registered)),
+        startup,
     );
     app.panel_key(Key::Right); // first field: diameter
     pause(app);

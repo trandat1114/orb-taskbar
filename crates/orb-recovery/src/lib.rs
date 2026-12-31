@@ -52,9 +52,8 @@ impl Session {
 }
 
 /// Moves settings and positions aside (as `.bak`) so the next load uses defaults.
-pub fn restore_defaults(directory: &Path) -> Result<(), RecoveryError> {
-    for name in ["settings.json", "position.json"] {
-        let path = directory.join(name);
+pub fn restore_defaults(settings: &Path, local: &Path) -> Result<(), RecoveryError> {
+    for path in [settings.join("settings.json"), local.join("position.json")] {
         if path.exists() {
             fs::rename(&path, path.with_extension("json.bak"))
                 .map_err(|source| RecoveryError { path, source })?;
@@ -103,7 +102,7 @@ mod tests {
         assert!(!Session::begin(&dir).unwrap().safe_mode());
 
         fs::write(dir.join("settings.json"), "{}").unwrap();
-        restore_defaults(&dir).unwrap();
+        restore_defaults(&dir, &dir).unwrap();
         assert!(!dir.join("settings.json").exists() && dir.join("settings.json.bak").exists());
         remember_taskbar(&dir, false).unwrap();
         remember_taskbar(&dir, true).unwrap();

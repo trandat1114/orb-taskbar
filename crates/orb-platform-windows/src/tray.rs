@@ -113,7 +113,12 @@ pub struct TrayApp {
 
 const SETTINGS: PCWSTR = w!(r"Control Panel\NotifyIconSettings");
 
-fn value(key: HKEY, subkey: PCWSTR, name: PCWSTR, kind: REG_ROUTINE_FLAGS) -> Option<Vec<u8>> {
+pub(crate) fn value(
+    key: HKEY,
+    subkey: PCWSTR,
+    name: PCWSTR,
+    kind: REG_ROUTINE_FLAGS,
+) -> Option<Vec<u8>> {
     let mut size = 0;
     // SAFETY: the first call asks for the size, the second writes at most that many bytes.
     unsafe {
@@ -137,7 +142,7 @@ fn value(key: HKEY, subkey: PCWSTR, name: PCWSTR, kind: REG_ROUTINE_FLAGS) -> Op
     }
 }
 
-fn string(key: HKEY, subkey: PCWSTR, name: PCWSTR) -> Option<String> {
+pub(crate) fn string(key: HKEY, subkey: PCWSTR, name: PCWSTR) -> Option<String> {
     let bytes = value(key, subkey, name, RRF_RT_REG_SZ)?;
     let wide: Vec<u16> = bytes
         .as_chunks::<2>()

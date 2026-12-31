@@ -122,6 +122,8 @@ pub enum Action {
     },
     System(SystemCommand),
     Setting(usize),
+    /// Starting with Windows; kept in the registry, not in the settings.
+    Startup,
     OpenSettings,
     EditSettingsFile,
     RestoreDefaults,

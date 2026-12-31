@@ -1,0 +1,35 @@
+{
+  "version": "0.2.1",
+  "description": "Lightweight keyboard-first floating orb launcher for Windows 11",
+  "homepage": "https://github.com/trandat1114/orb-taskbar",
+  "license": "MIT",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/trandat1114/orb-taskbar/releases/download/v0.2.1/orb-taskbar-0.2.1-windows-x64-portable.zip",
+      "hash": "0916a9b86ad73f4c17375819b3485b53eba7159a18f24c2db5995dc1a36d6f28"
+    }
+  },
+  "extract_dir": "OrbTaskbar",
+  "shortcuts": [
+    [
+      "orb-taskbar.exe",
+      "Orb Taskbar"
+    ]
+  ],
+  "persist": "data",
+  "pre_uninstall": [
+    "if ($cmd -eq 'uninstall') {",
+    "  $run = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'",
+    "  $entry = (Get-ItemProperty $run -ErrorAction SilentlyContinue).OrbTaskbar",
+    "  if ($entry -like '*\\apps\\orb-taskbar\\*') { Remove-ItemProperty $run OrbTaskbar }",
+    "}"
+  ],
+  "checkver": "github",
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/trandat1114/orb-taskbar/releases/download/v$version/orb-taskbar-$version-windows-x64-portable.zip"
+      }
+    }
+  }
+}

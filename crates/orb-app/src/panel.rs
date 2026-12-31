@@ -539,6 +539,24 @@ impl Controller {
                 number: None,
             })
             .collect();
+        let startup = platform::startup(&self.startup_command);
+        rows.push(Row {
+            section: "Settings",
+            item: Item::new(
+                "set:startup",
+                "Start with Windows",
+                ItemKind::System,
+                Action::Startup,
+            )
+            .subtitle(match startup {
+                platform::Startup::On => "On",
+                platform::Startup::Off => "Off",
+                platform::Startup::Blocked => "Turned off in Windows; opens Startup apps",
+            })
+            .glyph('\u{E713}'),
+            control: Control::Switch(startup == platform::Startup::On),
+            number: None,
+        });
         let edit = Item::new(
             "set:file",
             "Edit settings.json",
@@ -816,6 +834,7 @@ impl Controller {
                     self.store_settings();
                     self.rebuild_rows(true);
                 }
+                Some(Action::Startup) => self.toggle_startup(),
                 Some(Action::Volume) => {
                     platform::change_volume(step * 5);
                     self.reload_status();
@@ -872,6 +891,20 @@ impl Controller {
 
     // ---- actions ----
 
+    fn toggle_startup(&mut self) {
+        let command = &self.startup_command;
+        let done = match platform::startup(command) {
+            platform::Startup::On => platform::set_startup(command, false),
+            platform::Startup::Off => platform::set_startup(command, true),
+            // The user said no in Windows; only they can undo that, and only there.
+            platform::Startup::Blocked => platform::open("ms-settings:startupapps", ""),
+        };
+        if !done {
+            tracing::warn!("could not change starting with Windows");
+        }
+        self.rebuild_rows(true);
+    }
+
     fn execute(&mut self, action: Action) {
         match action {
             Action::App { key, target, .. } => self.activate_app(&key, &target),
@@ -888,19 +921,26 @@ impl Controller {
                 self.rebuild_rows(true);
                 return;
             }
+            Action::Startup => {
+                self.toggle_startup();
+                return;
+            }
             Action::OpenSettings => {
                 self.open_settings();
                 return;
             }
             Action::EditSettingsFile => {
-                if !self.data.join("settings.json").exists() {
-                    self.save("settings.json", &self.settings);
+                let path = self.settings_path();
+                if !path.exists() {
+                    self.save_settings();
                 }
-                let path = self.data.join("settings.json");
                 platform::open("notepad.exe", &format!("\"{}\"", path.display()));
             }
             Action::RestoreDefaults => {
-                if let Err(error) = orb_recovery::restore_defaults(&self.data) {
+                let folders = &self.folders;
+                if let Err(error) =
+                    orb_recovery::restore_defaults(&folders.settings, &folders.local)
+                {
                     tracing::warn!(%error, "restore failed");
                     return;
                 }

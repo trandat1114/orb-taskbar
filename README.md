@@ -14,6 +14,13 @@ An earlier .NET/WPF version is kept under the tag [`dotnet-v1`](https://github.c
 
 Get the portable zip from [Releases](https://github.com/trandat1114/orb-taskbar/releases/latest), extract it anywhere you can write to and run `orb-taskbar.exe`. There is nothing to install. Its settings stay in the `data` folder next to the program; to remove it, exit the app and delete the folder. The program is not code-signed, so Windows SmartScreen may ask for confirmation the first time (*More info* → *Run anyway*).
 
+Or install it with [Scoop](https://scoop.sh), which keeps the settings across updates:
+
+```powershell
+scoop bucket add orb-taskbar https://github.com/trandat1114/orb-taskbar
+scoop install orb-taskbar/orb-taskbar
+```
+
 ## Build and run
 
 Requirements: Windows 11, Rust stable (MSVC toolchain), Visual Studio Build Tools with the C++ workload and a Windows SDK.
@@ -25,11 +32,11 @@ cargo build --release
 
 `pwsh scripts/package.ps1` builds the portable zip.
 
-Settings, positions, the app cache and logs are stored in the `data` folder next to the executable if there is one, and in `%APPDATA%\OrbTaskbar` otherwise. Orb Taskbar does not add itself to Windows startup.
+If there is a `data` folder next to the executable, everything is stored there. Otherwise `settings.json` is in `%APPDATA%\OrbTaskbar`, and positions, recent apps, the app cache and logs are in `%LOCALAPPDATA%\OrbTaskbar`. Files that 0.2.1 and earlier kept in `%APPDATA%` are moved at the first start. Orb Taskbar starts with Windows only if you turn that on.
 
 | Option | Effect |
 | --- | --- |
-| `--data-dir <path>` | Store data somewhere else |
+| `--data-dir <path>` | Store everything in this folder instead |
 | `--safe-mode` | Use default settings without animation for this run |
 | `--restore-defaults` | Move settings and positions to `.bak` files first |
 
@@ -73,9 +80,11 @@ Hovering does nothing. A hidden orb leaves an icon in the notification area: cli
 
 **Settings.** Open *Orb settings* from the rail. Numbers have − and + buttons, on/off options a switch, and `←` `→` change the selected one. Colours, game process lists and custom commands are edited in `settings.json`, which is re-read the next time the panel opens.
 
+**Start with Windows.** Off by default. The switch in Orb settings adds this copy of the program to your user's `Run` registry key and removes it again; no administrator rights are needed. The choice is not part of `settings.json`. If you turned the entry off in Task Manager or Windows Settings, turn it on there. After moving the program, turn the switch on again; before deleting it, turn the switch off.
+
 **Hiding the taskbar.** Off by default. *Hide Windows taskbar* in Orb settings hides the taskbar of every monitor completely and gives its space to other windows. Windows ignores `Win+number` while its taskbar is hidden; `Ctrl+Alt+number` opens the apps numbered in the panel instead. While it is on, the orb cannot be hidden. Your previous auto-hide setting is restored when Orb Taskbar exits, when you turn the option off, and, through a small helper process, when the app is killed. If both were killed together, start the app again, or use `--restore-defaults`. While the taskbar is hidden, the tray view is the way to reach other programs' tray icons.
 
-**Recovery.** Settings are written atomically and repaired if out of range. After three unclean exits in a row the next start runs in safe mode. Apart from the optional taskbar hiding, the app changes nothing in Windows.
+**Recovery.** Settings are written atomically and repaired if out of range. After three unclean exits in a row the next start runs in safe mode. Apart from the optional taskbar hiding and starting with Windows, the app changes nothing in Windows.
 
 ## Windows shortcuts
 
@@ -124,6 +133,8 @@ Get-Content "$env:TEMP\orb-result\results.txt"
 ```
 
 The self-test calls the application's own handlers without synthesising mouse or keyboard input. It hides the taskbar for a moment, and its shortcut check fails if another copy of the app is running. These still need a manual check: a physical shortcut press and mouse drag, detection with a real fullscreen game, launching and minimizing other applications, context menus, and dragging between monitors with different scaling.
+
+Every push to `main` and every pull request runs formatting, Clippy and the tests on GitHub Actions. To release, set `version` in `Cargo.toml`, commit, and push a matching tag such as `v0.3.0`: the workflow publishes the zip and updates the Scoop manifest in `bucket`.
 
 ## Performance
 

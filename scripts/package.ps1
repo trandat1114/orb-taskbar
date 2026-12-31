@@ -20,7 +20,7 @@ $folder = "$dist\OrbTaskbar"
 Remove-Item -Recurse -Force $dist -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force "$folder\data" | Out-Null
 Copy-Item "$root\target\package\release\orb-taskbar.exe", "$root\README.md", "$root\LICENSE" $folder
-Set-Content "$folder\data\about.txt" 'Portable mode: Orb Taskbar keeps its settings in this folder. Delete the folder to use %APPDATA%\OrbTaskbar instead.'
+Set-Content "$folder\data\about.txt" 'Portable mode: Orb Taskbar keeps its settings and data in this folder. Delete the folder to use %APPDATA%\OrbTaskbar and %LOCALAPPDATA%\OrbTaskbar instead.'
 
 $zip = "$dist\orb-taskbar-$version-windows-x64-portable.zip"
 Compress-Archive -Path $folder -DestinationPath $zip

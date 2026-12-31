@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+use crate::storage::Folders;
 use orb_core::geometry::{Point, Rect};
 use orb_core::input::{ClickDrag, Hotkey, PressResult};
 use orb_core::layout::{PositionBook, clamp_to_desktop, snap};
@@ -32,7 +33,8 @@ const SEARCH_HOTKEY_ID: i32 = 1;
 const FIRST_APP_ID: i32 = 2;
 
 pub struct Controller {
-    pub(crate) data: PathBuf,
+    pub(crate) folders: Folders,
+    pub(crate) startup_command: String,
     pub(crate) settings: Settings,
     settings_stamp: Option<SystemTime>,
     pub(crate) safe_mode: bool,
@@ -72,10 +74,15 @@ fn modified(path: &Path) -> Option<SystemTime> {
 }
 
 impl Controller {
-    pub fn new(data: &Path, title: &str, safe_mode: bool, keep_open: bool) -> anyhow::Result<Self> {
+    pub fn new(
+        folders: &Folders,
+        title: &str,
+        safe_mode: bool,
+        keep_open: bool,
+    ) -> anyhow::Result<Self> {
         // The controller window must exist first: timers, hotkeys and the worker post to it.
         let controller_window = Window::create(WindowKind::Controller, title)?;
-        let settings_path = data.join("settings.json");
+        let settings_path = folders.settings.join("settings.json");
         let settings = if safe_mode {
             // Safe defaults for this run; the user's file is left untouched.
             Settings {
@@ -86,17 +93,18 @@ impl Controller {
             orb_settings::load::<Settings>(&settings_path).normalized()
         };
         Ok(Self {
-            data: data.to_path_buf(),
+            folders: folders.clone(),
+            startup_command: String::new(),
             settings_stamp: modified(&settings_path),
             settings,
             safe_mode,
             keep_open,
             machine: StateMachine::default(),
-            book: orb_settings::load(&data.join("position.json")),
-            recent: orb_settings::load(&data.join("recent.json")),
+            book: orb_settings::load(&folders.local.join("position.json")),
+            recent: orb_settings::load(&folders.local.join("recent.json")),
             graphics: Graphics::new()?,
             orb: Window::create(WindowKind::Orb, "Orb")?,
-            panel: PanelHost::new(orb_settings::load(&data.join("apps.json"))),
+            panel: PanelHost::new(orb_settings::load(&folders.local.join("apps.json"))),
             worker: Worker::start(platform::Waker::current())?,
             _controller_window: controller_window,
             guard: Guard::default(),
@@ -143,14 +151,24 @@ impl Controller {
     pub fn shutdown(&mut self) {
         self.taskbar_watch = None;
         self.tray = None;
-        taskbar::restore(&self.data);
+        taskbar::restore(&self.folders.local);
         self.unregister_hotkeys();
         self.save("recent.json", &self.recent);
     }
 
     pub(crate) fn save<T: serde::Serialize>(&self, name: &str, value: &T) {
-        if let Err(error) = orb_settings::save(&self.data.join(name), value) {
+        if let Err(error) = orb_settings::save(&self.folders.local.join(name), value) {
             tracing::warn!(%error, name, "save failed");
+        }
+    }
+
+    pub(crate) fn settings_path(&self) -> PathBuf {
+        self.folders.settings.join("settings.json")
+    }
+
+    pub(crate) fn save_settings(&self) {
+        if let Err(error) = orb_settings::save(&self.settings_path(), &self.settings) {
+            tracing::warn!(%error, "saving the settings failed");
         }
     }
 
@@ -558,18 +576,18 @@ impl Controller {
     fn apply_taskbar(&mut self) {
         if !self.settings.hide_taskbar {
             self.taskbar_watch = None;
-            taskbar::restore(&self.data);
+            taskbar::restore(&self.folders.local);
             return;
         }
         // Never hide what could not be put back.
         if let Err(error) =
-            orb_recovery::remember_taskbar(&self.data, platform::taskbar_autohides())
+            orb_recovery::remember_taskbar(&self.folders.local, platform::taskbar_autohides())
         {
             tracing::warn!(%error, "taskbar left visible");
             return;
         }
         if !self.taskbar_guarded {
-            match taskbar::start_guard(&self.data) {
+            match taskbar::start_guard(&self.folders.local) {
                 Ok(()) => self.taskbar_guarded = true,
                 Err(error) => tracing::warn!(%error, "no taskbar guard"),
             }
@@ -590,14 +608,14 @@ impl Controller {
 
     pub(crate) fn store_settings(&mut self) {
         self.safe_mode = false; // an explicit change replaces the file
-        self.save("settings.json", &self.settings);
-        self.settings_stamp = modified(&self.data.join("settings.json"));
+        self.save_settings();
+        self.settings_stamp = modified(&self.settings_path());
         self.apply_settings();
     }
 
     /// Picks up hand edits of settings.json; checked when the panel opens, never polled.
     pub(crate) fn reload_settings_if_changed(&mut self) {
-        let path = self.data.join("settings.json");
+        let path = self.settings_path();
         let stamp = modified(&path);
         if stamp == self.settings_stamp || self.safe_mode {
             return;
