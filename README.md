@@ -4,6 +4,8 @@ A small round button that floats on your Windows 11 desktop. Press `Ctrl+Alt+Spa
 
 You can keep it next to the normal taskbar, or hide the taskbar and let the orb do its job.
 
+![Opening the panel with Ctrl+Alt+Space, finding an app by typing, changing the volume and looking at the calendar](docs/demo.gif)
+
 - **Switch and launch without the mouse.** `Ctrl+Alt+1…9` opens the app with that number. Search is fine with skipped letters and missing accents, so `cai dat` finds `Cài đặt`.
 - **The everyday stuff is one click away:** clock and calendar, Wi-Fi, volume, power plan, keyboard language, tray programs.
 - **It gets out of the way of games.** When something goes fullscreen, the orb disappears and gives its shortcuts back.
@@ -17,7 +19,7 @@ An earlier .NET/WPF version is kept under the tag [`dotnet-v1`](https://github.c
 | --- | --- | --- |
 | ![Panel with the status header, pinned and running apps carrying their numbers, and the view rail](docs/panel.png) | ![Month calendar opened from the clock](docs/calendar.png) | ![Settings with stepper buttons and switches](docs/settings.png) |
 
-*Drawn by the app itself with sample data.*
+*The pictures and the animation are drawn by the app itself with sample data.*
 
 ## Download
 
