@@ -14,7 +14,9 @@ use orb_platform_windows::{
 };
 use orb_renderer::open_transition;
 use orb_settings::{ActiveClick, Animation, FIELDS, FieldKind, PinnedApp};
-use orb_ui::{Calendar, Command, Control, HEIGHT, Mode, Panel, Row, StatusTarget, Tab, WIDTH};
+use orb_ui::{
+    Calendar, Command, Control, HEIGHT, Mode, Panel, Row, SEARCH, StatusTarget, Tab, WIDTH,
+};
 use orb_window_manager::{ActiveBehavior, AppGroup, Command as WindowCommand, Identifier, decide};
 
 use crate::controller::{Controller, timer};
@@ -188,6 +190,13 @@ impl Controller {
         self.panel.size = (rect.w as u32, rect.h as u32);
         if let Some(window) = &self.panel.window {
             window.set_rect(rect);
+            let pixels = |v: f32| (v * scale).round() as i32;
+            window.set_text_field(Rect::new(
+                pixels(SEARCH.x),
+                pixels(SEARCH.y),
+                pixels(SEARCH.w),
+                pixels(SEARCH.h),
+            ));
         }
         self.render_panel();
         self.animate_panel(rect, direction);
@@ -751,6 +760,13 @@ impl Controller {
 
     pub fn panel_char(&mut self, c: char) {
         if let Some(command) = self.panel.model.character(c) {
+            self.panel_command(command);
+        }
+    }
+
+    /// Text from an input method: searched while still being typed.
+    pub(crate) fn panel_compose(&mut self, text: &str, finished: bool) {
+        if let Some(command) = self.panel.model.compose(text, finished) {
             self.panel_command(command);
         }
     }

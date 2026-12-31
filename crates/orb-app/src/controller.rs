@@ -211,6 +211,8 @@ impl Controller {
             Event::Wheel(notches) => self.panel_wheel(notches),
             Event::Key(key) => self.panel_key(key),
             Event::Char(c) => self.panel_char(c),
+            Event::Composing(text) => self.panel_compose(&text, false),
+            Event::Composed(text) => self.panel_compose(&text, true),
             // A queued deactivation is stale if the panel has been focused again since.
             Event::PanelDeactivated => {
                 if !self

@@ -12,7 +12,7 @@ const STATUS: f32 = 68.0;
 pub(crate) const HEADER: f32 = 26.0;
 pub(crate) const ROW: f32 = 44.0;
 
-const SEARCH: RectF = RectF::new(10.0, STATUS + 10.0, WIDTH - 20.0, 40.0);
+pub const SEARCH: RectF = RectF::new(10.0, STATUS + 10.0, WIDTH - 20.0, 40.0);
 
 pub(crate) fn list() -> RectF {
     RectF::new(

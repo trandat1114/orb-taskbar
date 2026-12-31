@@ -11,4 +11,4 @@ pub use calendar::Calendar;
 pub use nav::{Control, Tab};
 pub use panel::{Command, Mode, Panel, Row};
 pub use status::StatusTarget;
-pub use view::{HEIGHT, WIDTH};
+pub use view::{HEIGHT, SEARCH, WIDTH};

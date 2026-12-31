@@ -15,6 +15,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows_core::{HSTRING, PCWSTR, w};
 
 use crate::events::{self, Event, Target};
+use crate::ime;
 
 const CLASS: PCWSTR = w!("OrbTaskbar.Window");
 
@@ -176,6 +177,11 @@ impl Window {
         ex & WS_EX_NOACTIVATE.0 != 0 && ex & WS_EX_TOOLWINDOW.0 != 0
     }
 
+    /// Where text is typed, in physical pixels of the window.
+    pub fn set_text_field(&self, field: Rect) {
+        ime::set_field(field);
+    }
+
     pub fn capture_mouse(&self) {
         // SAFETY: as above.
         unsafe {
@@ -279,6 +285,9 @@ extern "system" fn wndproc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPA
     match message {
         WM_MOUSEACTIVATE if kind == 1 => return LRESULT(MA_NOACTIVATE as isize),
         WM_LBUTTONDOWN if interactive => {
+            if kind == 2 {
+                ime::finish(hwnd);
+            }
             events::push(Event::PointerDown {
                 target,
                 local: point(lparam),
@@ -326,6 +335,24 @@ extern "system" fn wndproc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPA
                     events::push(Event::Char(c));
                 }
             }
+            return LRESULT(0);
+        }
+        WM_IME_SETCONTEXT if kind == 2 => {
+            let lparam = ime::without_composition_window(lparam);
+            // SAFETY: only the display flags were changed.
+            return unsafe { DefWindowProcW(hwnd, message, wparam, lparam) };
+        }
+        // Not forwarded: the default handling would open a window and repeat the text as WM_CHAR.
+        WM_IME_STARTCOMPOSITION if kind == 2 => {
+            ime::started(hwnd);
+            return LRESULT(0);
+        }
+        WM_IME_COMPOSITION if kind == 2 => {
+            ime::changed(hwnd, lparam);
+            return LRESULT(0);
+        }
+        WM_IME_ENDCOMPOSITION if kind == 2 => {
+            events::push(Event::Composing(String::new()));
             return LRESULT(0);
         }
         WM_ACTIVATE if kind == 2 && wparam.0 & 0xFFFF == 0 => events::push(Event::PanelDeactivated),

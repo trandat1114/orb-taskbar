@@ -61,6 +61,8 @@ pub struct Panel {
     pub(crate) query: String,
     /// Byte offset into `query`, always on a character boundary.
     pub(crate) caret: usize,
+    /// Bytes before the caret that an input method may still replace.
+    composing: usize,
     pub(crate) all_selected: bool,
     pub(crate) confirming: Option<usize>,
     pub mode: Mode,
@@ -125,6 +127,7 @@ impl Panel {
     pub fn clear_query(&mut self) {
         self.query.clear();
         self.caret = 0;
+        self.composing = 0;
         self.all_selected = false;
     }
 
@@ -271,6 +274,19 @@ impl Panel {
         Some(Command::QueryChanged)
     }
 
+    /// Replaces the unfinished word of an input method; `finished` makes it ordinary text.
+    pub fn compose(&mut self, text: &str, finished: bool) -> Option<Command> {
+        if self.all_selected && !text.is_empty() {
+            self.clear_query();
+        }
+        let start = self.caret - self.composing;
+        let changed = self.query[start..self.caret] != *text;
+        self.query.replace_range(start..self.caret, text);
+        self.caret = start + text.len();
+        self.composing = if finished { 0 } else { text.len() };
+        changed.then_some(Command::QueryChanged)
+    }
+
     pub fn insert(&mut self, text: &str) -> Option<Command> {
         let mut changed = None;
         for c in text.chars().take(200) {
@@ -294,6 +310,8 @@ impl Panel {
     }
 
     pub fn key(&mut self, key: Key) -> Option<Command> {
+        // An input method hands over its word before it lets a key through.
+        self.composing = 0;
         let count = self.rows.len();
         Some(match key {
             Key::Escape if self.mode != Mode::Browse || self.tab != Tab::Apps => {
@@ -405,6 +423,36 @@ mod tests {
         p.key(Key::SelectAll);
         p.character('x');
         assert_eq!(p.query(), "x");
+    }
+
+    #[test]
+    fn an_unfinished_word_is_searched_and_replaced_in_place() {
+        let mut p = panel(0);
+        p.insert("mở ");
+        assert_eq!(p.compose("ca", false), Some(Command::QueryChanged));
+        p.compose("cài", false);
+        assert_eq!(p.query(), "mở cài");
+        // Finishing the same word changes nothing on screen, and nor does the end message.
+        assert_eq!(p.compose("cài", true), None);
+        assert_eq!(p.compose("", false), None);
+        p.character(' ');
+        p.compose("dda", false);
+        p.compose("đặt", true);
+        assert_eq!(p.query(), "mở cài đặt");
+        // A dropped word disappears; selected text is replaced.
+        p.compose("x", false);
+        p.compose("", false);
+        assert_eq!(p.query(), "mở cài đặt");
+        p.key(Key::SelectAll);
+        p.compose("", false);
+        assert_eq!(p.query(), "mở cài đặt");
+        p.compose("a", false);
+        assert_eq!(p.query(), "a");
+        p.clear_query();
+        assert_eq!(
+            (p.compose("b", true), p.query()),
+            (Some(Command::QueryChanged), "b")
+        );
     }
 
     #[test]

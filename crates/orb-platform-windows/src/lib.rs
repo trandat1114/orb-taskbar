@@ -6,6 +6,7 @@
 
 mod compositor;
 mod events;
+mod ime;
 mod quick;
 mod shell;
 mod startup;

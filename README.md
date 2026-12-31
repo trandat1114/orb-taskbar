@@ -115,7 +115,7 @@ Windows has no supported API to read or change the order of native taskbar pins,
 - Windows of programs running as administrator may not be activated or minimized.
 - Only windows on the current virtual desktop are listed.
 - Fullscreen detection is heuristic. A borderless video player counts unless added to `ignored_processes`.
-- Search text is drawn by the app: there is no in-place IME composition window.
+- The word an input method is composing appears in the search box and is searched as you type, but without the usual underline.
 
 ## Architecture
 

@@ -51,6 +51,10 @@ pub enum Event {
     Wheel(f32),
     Key(Key),
     Char(char),
+    /// The word an input method is still working on; empty when it was dropped.
+    Composing(String),
+    /// The finished word that replaces it.
+    Composed(String),
     PanelDeactivated,
     Hotkey(i32),
     Foreground(WindowId),
