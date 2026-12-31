@@ -12,7 +12,12 @@ An earlier .NET/WPF version is kept under the tag [`dotnet-v1`](https://github.c
 
 ## Download
 
-Get the portable zip from [Releases](https://github.com/trandat1114/orb-taskbar/releases/latest), extract it anywhere you can write to and run `orb-taskbar.exe`. There is nothing to install. Its settings stay in the `data` folder next to the program; to remove it, exit the app and delete the folder. The program is not code-signed, so Windows SmartScreen may ask for confirmation the first time (*More info* → *Run anyway*).
+Get one of these from [Releases](https://github.com/trandat1114/orb-taskbar/releases/latest); neither needs installing:
+
+- **Portable zip:** extract it anywhere you can write to and run `orb-taskbar.exe`. Its settings stay in the `data` folder next to the program.
+- **Single `.exe`:** run it from any folder. Its settings are kept in your user profile, see [below](#build-and-run).
+
+To remove it, turn off *Start with Windows* if you used it, exit the app and delete its files. The program is not code-signed, so Windows SmartScreen may ask for confirmation the first time (*More info* → *Run anyway*).
 
 Or install it with [Scoop](https://scoop.sh), which keeps the settings across updates:
 
@@ -134,7 +139,7 @@ Get-Content "$env:TEMP\orb-result\results.txt"
 
 The self-test calls the application's own handlers without synthesising mouse or keyboard input. It hides the taskbar for a moment, and its shortcut check fails if another copy of the app is running. These still need a manual check: a physical shortcut press and mouse drag, detection with a real fullscreen game, launching and minimizing other applications, context menus, and dragging between monitors with different scaling.
 
-Every push to `main` and every pull request runs formatting, Clippy and the tests on GitHub Actions. To release, set `version` in `Cargo.toml`, commit, and push a matching tag such as `v0.3.0`: the workflow publishes the zip and updates the Scoop manifest in `bucket`.
+Every push to `main` and every pull request runs formatting, Clippy and the tests on GitHub Actions. Changes that only touch documentation are skipped. To release, set `version` in `Cargo.toml`, commit, and push a matching tag such as `v0.3.0`: the workflow publishes the zip and the single `.exe`, and updates the Scoop manifest in `bucket`. `pwsh scripts/winget.ps1 -Version 0.3.0` then writes and validates the manifests for a pull request to [winget-pkgs](https://github.com/microsoft/winget-pkgs).
 
 ## Performance
 
@@ -148,7 +153,7 @@ Measured with `pwsh scripts/benchmark.ps1`, three runs each, on a Windows 11 dev
 | Working set | 34 MB | 52–53 MB |
 | Private memory | 10 MB | 18–19 MB |
 
-The executable of 0.2.1 is 1.2 MB, with the C runtime linked in. Searching 500 applications takes about 0.31 ms (`cargo bench -p orb-core`). These are figures from one machine, not a comparison with other tools.
+The executable of 0.3.0 is 1.2 MB, with the C runtime linked in. Searching 500 applications takes about 0.31 ms (`cargo bench -p orb-core`). These are figures from one machine, not a comparison with other tools.
 
 ## License
 

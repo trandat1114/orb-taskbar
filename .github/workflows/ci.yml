@@ -1,9 +1,12 @@
 name: CI
 
+# Changes to documentation alone do not run anything.
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md', 'docs/**', LICENSE]
   pull_request:
+    paths-ignore: ['**.md', 'docs/**', LICENSE]
 
 permissions:
   contents: read
